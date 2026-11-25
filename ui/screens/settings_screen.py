@@ -28,6 +28,7 @@ from data.keybindings import save_keybindings
 from ui.styles import THEME_LABELS, THEME_ORDER, apply_theme, resolve_font_family, text_secondary_for, theme_colors
 
 NAV_ACTIONS = ["nav_library", "tab_next", "tab_prev", "nav_storage", "nav_settings", "focus_chat"]
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 SHARED_ROWS = [
     ("Влево", {"Библиотека": "library_prev_book", "Хранилище": "storage_left"}),
@@ -281,6 +282,7 @@ class FontSizeTrack(QWidget):
 
 class SettingsScreen(QWidget):
     appearance_changed = Signal()
+    logout_requested = Signal()
 
     def __init__(self, state, parent=None):
         super().__init__(parent)
@@ -296,6 +298,9 @@ class SettingsScreen(QWidget):
         title = QLabel("Настройки")
         title.setProperty("role", "title")
         content_layout.addWidget(title)
+
+        content_layout.addWidget(self._build_account_section())
+        content_layout.addWidget(_separator())
 
         content_layout.addWidget(self._build_api_section())
         content_layout.addWidget(_separator())
@@ -319,6 +324,210 @@ class SettingsScreen(QWidget):
         outer_layout.addWidget(scroll)
 
         self._reload_api_keys()
+
+    def _build_account_section(self) -> QWidget:
+        from data.users_db import get_user_by_id
+
+        section = QWidget()
+        layout = QVBoxLayout(section)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        layout.addWidget(_section_label("Аккаунт"))
+
+        user = get_user_by_id(self._state.current_user_id)
+
+        self._profile_info_label = QLabel(f"{user['name']} · {user['email']}" if user else "")
+        self._profile_info_label.setProperty("role", "muted")
+        layout.addWidget(self._profile_info_label)
+
+        self._profile_name_input = QLineEdit(user["name"] if user else "")
+        self._profile_email_input = QLineEdit(user["email"] if user else "")
+        self._profile_name_input.setPlaceholderText("Имя")
+        self._profile_email_input.setPlaceholderText("Email")
+        self._profile_name_input.setVisible(False)
+        self._profile_email_input.setVisible(False)
+        layout.addWidget(self._profile_name_input)
+        layout.addWidget(self._profile_email_input)
+
+        self._profile_status_label = QLabel("")
+        self._profile_status_label.setProperty("role", "muted")
+        self._profile_status_label.setWordWrap(True)
+        self._profile_status_label.setVisible(False)
+        layout.addWidget(self._profile_status_label)
+
+        self._edit_profile_button = QPushButton("Изменить профиль")
+        self._edit_profile_button.setFlat(True)
+        self._edit_profile_button.clicked.connect(self._on_edit_profile_toggle)
+        self._cancel_profile_button = QPushButton("Отмена")
+        self._cancel_profile_button.setFlat(True)
+        self._cancel_profile_button.setVisible(False)
+        self._cancel_profile_button.clicked.connect(self._on_cancel_profile_edit)
+
+        profile_row = QHBoxLayout()
+        profile_row.addWidget(self._edit_profile_button)
+        profile_row.addWidget(self._cancel_profile_button)
+        profile_row.addStretch()
+        layout.addLayout(profile_row)
+
+        layout.addWidget(_separator())
+
+        self._current_password_input = QLineEdit()
+        self._current_password_input.setPlaceholderText("Текущий пароль")
+        self._current_password_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self._new_password_input = QLineEdit()
+        self._new_password_input.setPlaceholderText("Новый пароль (мин. 8 символов)")
+        self._new_password_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self._confirm_password_input = QLineEdit()
+        self._confirm_password_input.setPlaceholderText("Повторите новый пароль")
+        self._confirm_password_input.setEchoMode(QLineEdit.EchoMode.Password)
+        for field in (
+            self._current_password_input,
+            self._new_password_input,
+            self._confirm_password_input,
+        ):
+            field.setVisible(False)
+            layout.addWidget(field)
+
+        self._password_status_label = QLabel("")
+        self._password_status_label.setProperty("role", "muted")
+        self._password_status_label.setWordWrap(True)
+        self._password_status_label.setVisible(False)
+        layout.addWidget(self._password_status_label)
+
+        self._edit_password_button = QPushButton("Изменить пароль")
+        self._edit_password_button.setFlat(True)
+        self._edit_password_button.clicked.connect(self._on_edit_password_toggle)
+        self._cancel_password_button = QPushButton("Отмена")
+        self._cancel_password_button.setFlat(True)
+        self._cancel_password_button.setVisible(False)
+        self._cancel_password_button.clicked.connect(self._on_cancel_password_edit)
+
+        password_row = QHBoxLayout()
+        password_row.addWidget(self._edit_password_button)
+        password_row.addWidget(self._cancel_password_button)
+        password_row.addStretch()
+        layout.addLayout(password_row)
+
+        layout.addWidget(_separator())
+
+        logout_button = QPushButton("Выйти")
+        logout_button.clicked.connect(self.logout_requested.emit)
+        row = QHBoxLayout()
+        row.addWidget(logout_button)
+        row.addStretch()
+        layout.addLayout(row)
+
+        self._editing_profile = False
+        self._editing_password = False
+        return section
+
+    def _on_edit_profile_toggle(self):
+        if not self._editing_profile:
+            self._editing_profile = True
+            self._profile_info_label.setVisible(False)
+            self._profile_name_input.setVisible(True)
+            self._profile_email_input.setVisible(True)
+            self._cancel_profile_button.setVisible(True)
+            self._edit_profile_button.setText("Сохранить")
+            self._profile_status_label.setVisible(False)
+            return
+
+        name = self._profile_name_input.text().strip()
+        email = self._profile_email_input.text().strip().lower()
+        if not name or not email:
+            self._profile_status_label.setText("Имя и email не могут быть пустыми.")
+            self._profile_status_label.setVisible(True)
+            return
+        if not EMAIL_RE.match(email):
+            self._profile_status_label.setText("Введите корректный email.")
+            self._profile_status_label.setVisible(True)
+            return
+
+        from data.users_db import get_user_by_email, update_profile
+
+        existing = get_user_by_email(email)
+        if existing is not None and existing["id"] != self._state.current_user_id:
+            self._profile_status_label.setText("Этот email уже используется другим аккаунтом.")
+            self._profile_status_label.setVisible(True)
+            return
+
+        update_profile(self._state.current_user_id, name, email)
+        self._finish_profile_edit(name, email)
+
+    def _finish_profile_edit(self, name: str, email: str):
+        self._editing_profile = False
+        self._profile_info_label.setText(f"{name} · {email}")
+        self._profile_info_label.setVisible(True)
+        self._profile_name_input.setVisible(False)
+        self._profile_email_input.setVisible(False)
+        self._cancel_profile_button.setVisible(False)
+        self._edit_profile_button.setText("Изменить профиль")
+        self._profile_status_label.setVisible(False)
+
+    def _on_cancel_profile_edit(self):
+        from data.users_db import get_user_by_id
+
+        user = get_user_by_id(self._state.current_user_id)
+        self._profile_name_input.setText(user["name"])
+        self._profile_email_input.setText(user["email"])
+        self._finish_profile_edit(user["name"], user["email"])
+
+    def _on_edit_password_toggle(self):
+        if not self._editing_password:
+            self._editing_password = True
+            for field in (
+                self._current_password_input,
+                self._new_password_input,
+                self._confirm_password_input,
+            ):
+                field.setVisible(True)
+                field.clear()
+            self._cancel_password_button.setVisible(True)
+            self._edit_password_button.setText("Сохранить")
+            self._password_status_label.setVisible(False)
+            return
+
+        from data.users_db import update_password, verify_password
+
+        current = self._current_password_input.text()
+        new = self._new_password_input.text()
+        confirm = self._confirm_password_input.text()
+
+        if not verify_password(self._state.current_user_id, current):
+            self._password_status_label.setText("Текущий пароль указан неверно.")
+            self._password_status_label.setVisible(True)
+            return
+        if len(new) < 8:
+            self._password_status_label.setText("Новый пароль должен быть не короче 8 символов.")
+            self._password_status_label.setVisible(True)
+            return
+        if new != confirm:
+            self._password_status_label.setText("Пароли не совпадают.")
+            self._password_status_label.setVisible(True)
+            return
+
+        update_password(self._state.current_user_id, new)
+        self._finish_password_edit("Пароль изменён ✓")
+
+    def _finish_password_edit(self, status: str = ""):
+        self._editing_password = False
+        for field in (
+            self._current_password_input,
+            self._new_password_input,
+            self._confirm_password_input,
+        ):
+            field.setVisible(False)
+            field.clear()
+        self._cancel_password_button.setVisible(False)
+        self._edit_password_button.setText("Изменить пароль")
+        if status:
+            self._password_status_label.setText(status)
+            self._password_status_label.setVisible(True)
+        else:
+            self._password_status_label.setVisible(False)
+
+    def _on_cancel_password_edit(self):
+        self._finish_password_edit()
 
     def _build_api_section(self) -> QWidget:
         section = QWidget()
@@ -357,7 +566,7 @@ class SettingsScreen(QWidget):
         return section
 
     def _refresh_usage_label(self):
-        if not get_api_key():
+        if not get_api_key(self._state.current_user_id):
             self._usage_label.setText("")
             return
 
@@ -368,7 +577,7 @@ class SettingsScreen(QWidget):
         self._usage_label.setText(f"Токенов сегодня: {tokens_today()} · сброс через {hours}ч {minutes}м")
 
     def _reload_api_keys(self):
-        key = get_api_key()
+        key = get_api_key(self._state.current_user_id)
         self._editing_key = not bool(key)
         self.key_input.setText(key or "")
         self.key_input.setEnabled(self._editing_key)
@@ -403,7 +612,7 @@ class SettingsScreen(QWidget):
         )
 
     def _on_save_check_success(self, key: str, _usage: dict):
-        set_api_key(key)
+        set_api_key(self._state.current_user_id, key)
         self._editing_key = False
         self.key_input.setText(key)
         self.key_input.setEnabled(False)
@@ -425,7 +634,7 @@ class SettingsScreen(QWidget):
         self._save_key_button.setEnabled(True)
 
     def _on_delete_key(self):
-        delete_api_key()
+        delete_api_key(self._state.current_user_id)
         self._reload_api_keys()
         self._validity_label.setText("")
         self._refresh_usage_label()

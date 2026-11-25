@@ -2,16 +2,18 @@ import tomllib
 from pathlib import Path
 
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
-from PySide6.QtCore import QPropertyAnimation
+from PySide6.QtCore import QPropertyAnimation, Signal
 
 from core.app_state import AppState
 from core.gemini_worker import ask_recommendations_async
 from ui.screens.book_screen import BookScreen
 from ui.screens.chat_screen import ChatScreen
 from ui.screens.expert_screen import ExpertScreen
+from ui.screens.history_screen import HistoryScreen
 from ui.screens.library_screen import LibraryScreen
 from ui.screens.notes_screen import NotesScreen
 from ui.screens.settings_screen import SettingsScreen
+from ui.screens.stats_screen import StatsScreen
 from ui.screens.storage_screen import StorageScreen
 from ui.widgets.chat_footer import ChatFooter
 from ui.widgets.nav_bar import NavBar
@@ -23,13 +25,16 @@ FADE_DURATION_MS = 180
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    logged_out = Signal()
+
+    def __init__(self, user_id: int):
         super().__init__()
         self.setWindowTitle(APP_NAME)
         self.setMinimumSize(1600, 900)
         self.resize(1600, 900)
 
         self.state = AppState()
+        self.state.current_user_id = user_id
         self.state.load_keybindings()
         self.state.load_categories()
         self.state.load_books()
@@ -60,15 +65,20 @@ class MainWindow(QMainWindow):
         self.storage_screen.book_deleted.connect(self._recompute_recommendations)
 
         self.chat_screen = ChatScreen(self.state)
-        self.expert_screen = ExpertScreen()
+        self.expert_screen = ExpertScreen(user_id)
+        self.stats_screen = StatsScreen()
+        self.history_screen = HistoryScreen()
         self.settings_screen = SettingsScreen(self.state)
         self.settings_screen.appearance_changed.connect(self._refresh_open_books)
+        self.settings_screen.logout_requested.connect(self.logged_out.emit)
 
         self.screens = {
             "library": self.library_screen,
             "storage": self.storage_screen,
             "chat": self.chat_screen,
             "expert": self.expert_screen,
+            "stats": self.stats_screen,
+            "history": self.history_screen,
             "settings": self.settings_screen,
         }
         for screen in self.screens.values():
@@ -98,6 +108,10 @@ class MainWindow(QMainWindow):
         if record and current and current != name:
             self._history.append(current)
         widget = self.screens[name]
+        if name == "stats":
+            self.stats_screen.refresh(self.state)
+        elif name == "history":
+            self.history_screen.refresh(self.state)
         self.stack.setCurrentWidget(widget)
         self.nav.set_active(name)
         self.state.current_screen = name
@@ -162,7 +176,10 @@ class MainWindow(QMainWindow):
         if self._rec_thread is not None:
             return
         self._rec_thread = ask_recommendations_async(
-            self._on_recommendations_ready, self._on_recommendations_error, parent=self
+            self.state.current_user_id,
+            self._on_recommendations_ready,
+            self._on_recommendations_error,
+            parent=self,
         )
 
     def _on_recommendations_ready(self, _results: list[dict]):
