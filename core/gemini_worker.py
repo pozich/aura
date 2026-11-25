@@ -36,23 +36,24 @@ class MagicQueryThread(QThread):
     succeeded = Signal(list)
     failed = Signal(str)
 
-    def __init__(self, query: str, parent=None):
+    def __init__(self, query: str, api_key: str | None = None, parent=None):
         super().__init__(parent)
         self._query = query
+        self._api_key = api_key
 
     def run(self):
         from core.ahp_pipeline import magic_query
 
         try:
-            results = magic_query(self._query)
+            results = magic_query(self._query, api_key=self._api_key)
         except Exception as exc:
             self.failed.emit(str(exc))
             return
         self.succeeded.emit(results)
 
 
-def ask_magic_query_async(query: str, on_success, on_error, parent=None):
-    thread = MagicQueryThread(query, parent)
+def ask_magic_query_async(query: str, on_success, on_error, api_key: str | None = None, parent=None):
+    thread = MagicQueryThread(query, api_key, parent)
     thread.succeeded.connect(on_success)
     thread.failed.connect(on_error)
     thread.start()
@@ -63,19 +64,23 @@ class RecommendationsThread(QThread):
     succeeded = Signal(list)
     failed = Signal(str)
 
+    def __init__(self, user_id: int, parent=None):
+        super().__init__(parent)
+        self._user_id = user_id
+
     def run(self):
         from core.recommendations import recompute_library_recommendations
 
         try:
-            results = recompute_library_recommendations()
+            results = recompute_library_recommendations(self._user_id)
         except Exception as exc:
             self.failed.emit(str(exc))
             return
         self.succeeded.emit(results)
 
 
-def ask_recommendations_async(on_success, on_error, parent=None):
-    thread = RecommendationsThread(parent)
+def ask_recommendations_async(user_id: int, on_success, on_error, parent=None):
+    thread = RecommendationsThread(user_id, parent)
     thread.succeeded.connect(on_success)
     thread.failed.connect(on_error)
     thread.start()

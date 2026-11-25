@@ -20,6 +20,7 @@ class AppState:
         self.notes: list[Note] = []
         self.categories: list[Category] = []
 
+        self.current_user_id: Optional[int] = None
         self.cur_book_id: Optional[int] = None
         self.storage_filter: str | int | None = "notebooks"
         self.open_tabs: dict[str, OpenTab] = {}
@@ -34,18 +35,18 @@ class AppState:
         self.keys = load_keybindings()
 
     def load_categories(self):
-        self.categories = [Category(**dict(row)) for row in db.list_categories()]
+        self.categories = [Category(**dict(row)) for row in db.list_categories(self.current_user_id)]
 
     def load_books(self):
-        self.books = [Book(**dict(row)) for row in db.list_books()]
+        self.books = [Book(**dict(row)) for row in db.list_books(self.current_user_id)]
 
     def load_notebooks(self):
-        self.notebooks = [Notebook(**dict(row)) for row in db.list_notebooks()]
+        self.notebooks = [Notebook(**dict(row)) for row in db.list_notebooks(self.current_user_id)]
 
     def load_chat_messages(self):
         self.msgs = [
             {"text": row["content"], "me": row["role"] == "user"}
-            for row in db.list_chat_messages()
+            for row in db.list_chat_messages(self.current_user_id)
         ]
 
     def open_book(self, book_id: int) -> str:
@@ -101,8 +102,8 @@ class AppState:
         name = name.strip()
         if not name or name in self.all_category_names():
             return None
-        new_id = db.add_category(name)
-        self.categories.append(Category(id=new_id, name=name))
+        new_id = db.add_category(self.current_user_id, name)
+        self.categories.append(Category(id=new_id, name=name, user_id=self.current_user_id))
         return new_id
 
     def remove_category(self, category_id: int):

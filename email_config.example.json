@@ -1,0 +1,6 @@
+{
+  "smtp_host": "smtp.gmail.com",
+  "smtp_port": 587,
+  "sender_email": "your.address@gmail.com",
+  "app_password": "16-символьный пароль приложения Gmail (не обычный пароль от аккаунта)"
+}

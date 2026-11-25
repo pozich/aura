@@ -134,12 +134,16 @@ def _build_profile(book_id: int, segments: list[str]) -> None:
         return
 
     from core.ai_metadata import analyze_book
+    from core.gemini_client import active_api_key
 
     book_row = get_book(book_id)
     if book_row is None:
         return
 
-    profile = analyze_book(book_row["title"], book_row["author"], _representative_excerpts(segments))
+    api_key = active_api_key(book_row["user_id"])
+    profile = analyze_book(
+        book_row["title"], book_row["author"], _representative_excerpts(segments), api_key=api_key
+    )
     if profile is None:
         return
 
@@ -148,10 +152,10 @@ def _build_profile(book_id: int, segments: list[str]) -> None:
     tag = profile.get("genre")
     if not tag:
         return
-    existing = {c["name"].lower(): c["id"] for c in list_categories()}
+    existing = {c["name"].lower(): c["id"] for c in list_categories(book_row["user_id"])}
     category_id = existing.get(tag.lower())
     if category_id is None:
-        category_id = add_category(tag)
+        category_id = add_category(book_row["user_id"], tag)
     set_book_category(book_id, category_id)
 
 

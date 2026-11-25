@@ -6,7 +6,9 @@ import re
 from core.gemini_client import GeminiError, generate
 
 
-def analyze_book(title: str, author: str | None, excerpts: list[str]) -> dict | None:
+def analyze_book(
+    title: str, author: str | None, excerpts: list[str], api_key: str | None = None
+) -> dict | None:
     if not excerpts:
         return None
 
@@ -26,7 +28,7 @@ def analyze_book(title: str, author: str | None, excerpts: list[str]) -> dict | 
     )
 
     try:
-        text, _usage = generate(prompt)
+        text, _usage = generate(prompt, api_key=api_key)
     except GeminiError as exc:
         print(f"[ai_metadata] профиль книги не получен: {exc}")
         return None
@@ -44,7 +46,9 @@ def analyze_book(title: str, author: str | None, excerpts: list[str]) -> dict | 
     return {"genre": genre, "summary": summary, "themes": themes}
 
 
-def suggest_library_recommendations(profiles: list[dict], count: int = 5) -> list[dict] | None:
+def suggest_library_recommendations(
+    profiles: list[dict], count: int = 5, api_key: str | None = None
+) -> list[dict] | None:
     if not profiles:
         return None
 
@@ -63,7 +67,7 @@ def suggest_library_recommendations(profiles: list[dict], count: int = 5) -> lis
     )
 
     try:
-        text, _usage = generate(prompt)
+        text, _usage = generate(prompt, api_key=api_key)
     except GeminiError as exc:
         print(f"[ai_metadata] рекомендации для библиотеки не получены: {exc}")
         return None
@@ -108,7 +112,7 @@ def _extract_json(text: str) -> dict | None:
 
 
 def extract_criteria_and_judgments(
-    query: str,
+    query: str, api_key: str | None = None
 ) -> tuple[list[str], dict[tuple[str, str], float]] | None:
     if not query.strip():
         return None
@@ -130,7 +134,7 @@ def extract_criteria_and_judgments(
     )
 
     try:
-        text, _usage = generate(prompt)
+        text, _usage = generate(prompt, api_key=api_key)
     except GeminiError as exc:
         print(f"[ai_metadata] критерии не получены: {exc}")
         return None
@@ -154,7 +158,7 @@ def extract_criteria_and_judgments(
 
 
 def suggest_book_recommendations(
-    query: str, criteria: list[str], count: int = 5
+    query: str, criteria: list[str], count: int = 5, api_key: str | None = None
 ) -> list[dict] | None:
     if not query.strip() or not criteria:
         return None
@@ -173,7 +177,7 @@ def suggest_book_recommendations(
     )
 
     try:
-        text, _usage = generate(prompt)
+        text, _usage = generate(prompt, api_key=api_key)
     except GeminiError as exc:
         print(f"[ai_metadata] рекомендации не получены: {exc}")
         return None

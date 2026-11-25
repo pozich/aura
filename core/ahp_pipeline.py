@@ -4,8 +4,8 @@ from core.ahp import compute_weights, rank_books
 from core.ai_metadata import extract_criteria_and_judgments, suggest_book_recommendations
 
 
-def magic_query(query: str, count: int = 5) -> list[dict]:
-    extraction = extract_criteria_and_judgments(query)
+def magic_query(query: str, count: int = 5, api_key: str | None = None) -> list[dict]:
+    extraction = extract_criteria_and_judgments(query, api_key=api_key)
     if extraction is None:
         return []
 
@@ -15,7 +15,7 @@ def magic_query(query: str, count: int = 5) -> list[dict]:
 
     weights, _cr = compute_weights(names, judgments)
 
-    candidates = suggest_book_recommendations(query, names, count)
+    candidates = suggest_book_recommendations(query, names, count, api_key=api_key)
     if not candidates:
         return []
 

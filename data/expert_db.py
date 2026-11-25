@@ -5,11 +5,11 @@ import sqlite3
 from data.db import get_connection
 
 
-def create_session(title: str, problem_statement: str, method: str = "ahp") -> int:
+def create_session(user_id: int, title: str, problem_statement: str, method: str = "ahp") -> int:
     conn = get_connection()
     cur = conn.execute(
-        "INSERT INTO expert_sessions (title, problem_statement, method) VALUES (?, ?, ?)",
-        (title, problem_statement, method),
+        "INSERT INTO expert_sessions (user_id, title, problem_statement, method) VALUES (?, ?, ?, ?)",
+        (user_id, title, problem_statement, method),
     )
     conn.commit()
     new_id = cur.lastrowid
@@ -17,9 +17,11 @@ def create_session(title: str, problem_statement: str, method: str = "ahp") -> i
     return new_id
 
 
-def list_sessions() -> list[sqlite3.Row]:
+def list_sessions(user_id: int) -> list[sqlite3.Row]:
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM expert_sessions ORDER BY created_at DESC").fetchall()
+    rows = conn.execute(
+        "SELECT * FROM expert_sessions WHERE user_id = ? ORDER BY created_at DESC", (user_id,)
+    ).fetchall()
     conn.close()
     return rows
 

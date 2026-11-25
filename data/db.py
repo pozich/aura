@@ -29,46 +29,50 @@ def init_db() -> None:
     conn.close()
 
 
-def list_api_keys() -> list[sqlite3.Row]:
+def list_api_keys(user_id: int) -> list[sqlite3.Row]:
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM api_keys ORDER BY id").fetchall()
+    rows = conn.execute("SELECT * FROM api_keys WHERE user_id = ? ORDER BY id", (user_id,)).fetchall()
     conn.close()
     return rows
 
 
-def get_api_key() -> str | None:
-    rows = list_api_keys()
+def get_api_key(user_id: int) -> str | None:
+    rows = list_api_keys(user_id)
     return rows[0]["key"] if rows else None
 
 
-def set_api_key(key: str, model_default: str | None = None) -> None:
+def set_api_key(user_id: int, key: str, model_default: str | None = None) -> None:
     conn = get_connection()
-    conn.execute("DELETE FROM api_keys")
+    conn.execute("DELETE FROM api_keys WHERE user_id = ?", (user_id,))
     conn.execute(
-        "INSERT INTO api_keys (label, key, model_default, is_active) VALUES (?, ?, ?, 1)",
-        ("Gemini API", key, model_default),
+        "INSERT INTO api_keys (user_id, label, key, model_default, is_active) VALUES (?, ?, ?, ?, 1)",
+        (user_id, "Gemini API", key, model_default),
     )
     conn.commit()
     conn.close()
 
 
-def delete_api_key() -> None:
+def delete_api_key(user_id: int) -> None:
     conn = get_connection()
-    conn.execute("DELETE FROM api_keys")
+    conn.execute("DELETE FROM api_keys WHERE user_id = ?", (user_id,))
     conn.commit()
     conn.close()
 
 
-def list_categories() -> list[sqlite3.Row]:
+def list_categories(user_id: int) -> list[sqlite3.Row]:
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM categories ORDER BY name").fetchall()
+    rows = conn.execute(
+        "SELECT * FROM categories WHERE user_id = ? ORDER BY name", (user_id,)
+    ).fetchall()
     conn.close()
     return rows
 
 
-def add_category(name: str) -> int:
+def add_category(user_id: int, name: str) -> int:
     conn = get_connection()
-    cur = conn.execute("INSERT INTO categories (name) VALUES (?)", (name,))
+    cur = conn.execute(
+        "INSERT INTO categories (user_id, name) VALUES (?, ?)", (user_id, name)
+    )
     conn.commit()
     new_id = cur.lastrowid
     conn.close()
@@ -91,9 +95,11 @@ def set_book_category(book_id: int, category_id: int | None) -> None:
     conn.close()
 
 
-def list_books() -> list[sqlite3.Row]:
+def list_books(user_id: int) -> list[sqlite3.Row]:
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM books ORDER BY added_at DESC").fetchall()
+    rows = conn.execute(
+        "SELECT * FROM books WHERE user_id = ? ORDER BY added_at DESC", (user_id,)
+    ).fetchall()
     conn.close()
     return rows
 
@@ -123,6 +129,7 @@ def set_book_pages(book_id: int, pages: int) -> None:
 
 
 def add_book(
+    user_id: int,
     title: str,
     author: str | None = None,
     pages: int | None = None,
@@ -132,9 +139,9 @@ def add_book(
 ) -> int:
     conn = get_connection()
     cur = conn.execute(
-        "INSERT INTO books (title, author, pages, cover_path, category_id, source_path)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
-        (title, author, pages, cover_path, category_id, source_path),
+        "INSERT INTO books (user_id, title, author, pages, cover_path, category_id, source_path)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (user_id, title, author, pages, cover_path, category_id, source_path),
     )
     conn.commit()
     new_id = cur.lastrowid
@@ -178,17 +185,19 @@ def set_reading_progress(book_id: int, last_page: int) -> None:
     conn.close()
 
 
-def list_notebooks() -> list[sqlite3.Row]:
+def list_notebooks(user_id: int) -> list[sqlite3.Row]:
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM notebooks ORDER BY created_at DESC").fetchall()
+    rows = conn.execute(
+        "SELECT * FROM notebooks WHERE user_id = ? ORDER BY created_at DESC", (user_id,)
+    ).fetchall()
     conn.close()
     return rows
 
 
-def add_notebook(title: str, text: str = "") -> int:
+def add_notebook(user_id: int, title: str, text: str = "") -> int:
     conn = get_connection()
     cur = conn.execute(
-        "INSERT INTO notebooks (title, text) VALUES (?, ?)", (title, text)
+        "INSERT INTO notebooks (user_id, title, text) VALUES (?, ?, ?)", (user_id, title, text)
     )
     conn.commit()
     new_id = cur.lastrowid
@@ -247,11 +256,11 @@ def delete_chapters_for_book(book_id: int) -> None:
     conn.close()
 
 
-def add_chat_message(role: str, content: str, book_id: int | None = None) -> int:
+def add_chat_message(user_id: int, role: str, content: str, book_id: int | None = None) -> int:
     conn = get_connection()
     cur = conn.execute(
-        "INSERT INTO chat_messages (book_id, role, content) VALUES (?, ?, ?)",
-        (book_id, role, content),
+        "INSERT INTO chat_messages (user_id, book_id, role, content) VALUES (?, ?, ?, ?)",
+        (user_id, book_id, role, content),
     )
     conn.commit()
     new_id = cur.lastrowid
@@ -259,9 +268,11 @@ def add_chat_message(role: str, content: str, book_id: int | None = None) -> int
     return new_id
 
 
-def list_chat_messages() -> list[sqlite3.Row]:
+def list_chat_messages(user_id: int) -> list[sqlite3.Row]:
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM chat_messages ORDER BY id").fetchall()
+    rows = conn.execute(
+        "SELECT * FROM chat_messages WHERE user_id = ? ORDER BY id", (user_id,)
+    ).fetchall()
     conn.close()
     return rows
 
@@ -318,20 +329,22 @@ def get_book_profile(book_id: int) -> sqlite3.Row | None:
     return row
 
 
-def replace_recommendations(items: list[dict]) -> None:
+def replace_recommendations(user_id: int, items: list[dict]) -> None:
     conn = get_connection()
-    conn.execute("DELETE FROM recommendations")
+    conn.execute("DELETE FROM recommendations WHERE user_id = ?", (user_id,))
     conn.executemany(
-        "INSERT INTO recommendations (title, author, description) VALUES (?, ?, ?)",
-        [(item["title"], item.get("author"), item.get("description")) for item in items],
+        "INSERT INTO recommendations (user_id, title, author, description) VALUES (?, ?, ?, ?)",
+        [(user_id, item["title"], item.get("author"), item.get("description")) for item in items],
     )
     conn.commit()
     conn.close()
 
 
-def list_recommendations() -> list[sqlite3.Row]:
+def list_recommendations(user_id: int) -> list[sqlite3.Row]:
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM recommendations ORDER BY id").fetchall()
+    rows = conn.execute(
+        "SELECT * FROM recommendations WHERE user_id = ? ORDER BY id", (user_id,)
+    ).fetchall()
     conn.close()
     return rows
 

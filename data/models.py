@@ -18,6 +18,7 @@ class Book:
     author: Optional[str]
     pages: Optional[int]
     cover_path: Optional[str]
+    user_id: Optional[int] = None
     category_id: Optional[int] = None
     added_at: Optional[str] = None
     source_path: Optional[str] = None
@@ -27,6 +28,7 @@ class Book:
 class Category:
     id: Optional[int]
     name: str
+    user_id: Optional[int] = None
 
 
 @dataclass
@@ -54,6 +56,7 @@ class Notebook:
     id: Optional[int]
     title: str
     text: Optional[str]
+    user_id: Optional[int] = None
     created_at: Optional[str] = None
 
 
@@ -63,6 +66,7 @@ class ChatMessage:
     book_id: Optional[int]
     role: ChatRole
     content: str
+    user_id: Optional[int] = None
     created_at: Optional[str] = None
 
 
@@ -72,6 +76,7 @@ class ApiKey:
     label: str
     key: str
     model_default: Optional[str]
+    user_id: Optional[int] = None
     is_active: int = 0
 
 

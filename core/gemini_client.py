@@ -15,8 +15,8 @@ class GeminiError(Exception):
     pass
 
 
-def active_api_key() -> str | None:
-    for row in list_api_keys():
+def active_api_key(user_id: int) -> str | None:
+    for row in list_api_keys(user_id):
         if row["is_active"]:
             key = (row["key"] or "").strip()
             return key or None
@@ -24,7 +24,6 @@ def active_api_key() -> str | None:
 
 
 def generate(prompt: str, model: str = DEFAULT_MODEL, api_key: str | None = None) -> tuple[str, dict]:
-    api_key = api_key or active_api_key()
     if not api_key:
         raise GeminiError(
             "Нет активного API-ключа. Настройки → API-ключи → дважды кликни по нужному,"
