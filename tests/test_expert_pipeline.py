@@ -11,6 +11,7 @@ from data.expert_db import (
     create_session,
     list_results,
 )
+from data.users_db import create_user
 
 
 @pytest.fixture
@@ -20,8 +21,13 @@ def expert_db(tmp_path, monkeypatch):
     return db
 
 
-def test_run_evaluation_ranks_by_weighted_score(expert_db):
-    session_id = create_session("Что читать дальше", "Выбор книги из трёх вариантов")
+@pytest.fixture
+def user_id(expert_db):
+    return create_user("Тестовый пользователь", "test@example.com", "password123")
+
+
+def test_run_evaluation_ranks_by_weighted_score(expert_db, user_id):
+    session_id = create_session(user_id, "Что читать дальше", "Выбор книги из трёх вариантов")
 
     quality = add_criterion(session_id, "качество")
     availability = add_criterion(session_id, "доступность")
@@ -61,8 +67,8 @@ def test_run_evaluation_ranks_by_weighted_score(expert_db):
     assert [row["rank"] for row in stored] == [1, 2, 3]
 
 
-def test_run_evaluation_disagreeing_experts_raise_cr_and_flag_it(expert_db):
-    session_id = create_session("Спорная оценка", "Эксперты расходятся во мнениях")
+def test_run_evaluation_disagreeing_experts_raise_cr_and_flag_it(expert_db, user_id):
+    session_id = create_session(user_id, "Спорная оценка", "Эксперты расходятся во мнениях")
 
     a = add_criterion(session_id, "A")
     b = add_criterion(session_id, "B")
@@ -92,8 +98,8 @@ def test_run_evaluation_disagreeing_experts_raise_cr_and_flag_it(expert_db):
     assert any("CR" in rule for rule in result["fired_rules"])
 
 
-def test_run_evaluation_requires_minimum_alternatives(expert_db):
-    session_id = create_session("Мало альтернатив", "")
+def test_run_evaluation_requires_minimum_alternatives(expert_db, user_id):
+    session_id = create_session(user_id, "Мало альтернатив", "")
     for name in ("A", "B", "C", "D"):
         add_criterion(session_id, name)
     add_alternative(session_id, "Единственная")
@@ -104,8 +110,8 @@ def test_run_evaluation_requires_minimum_alternatives(expert_db):
         run_evaluation(session_id)
 
 
-def test_run_evaluation_requires_minimum_criteria(expert_db):
-    session_id = create_session("Мало критериев", "")
+def test_run_evaluation_requires_minimum_criteria(expert_db, user_id):
+    session_id = create_session(user_id, "Мало критериев", "")
     add_criterion(session_id, "A")
     for name in ("Альт 1", "Альт 2", "Альт 3"):
         add_alternative(session_id, name)
@@ -116,8 +122,8 @@ def test_run_evaluation_requires_minimum_criteria(expert_db):
         run_evaluation(session_id)
 
 
-def test_run_evaluation_requires_minimum_experts(expert_db):
-    session_id = create_session("Мало экспертов", "")
+def test_run_evaluation_requires_minimum_experts(expert_db, user_id):
+    session_id = create_session(user_id, "Мало экспертов", "")
     for name in ("A", "B", "C", "D"):
         add_criterion(session_id, name)
     for name in ("Альт 1", "Альт 2", "Альт 3"):

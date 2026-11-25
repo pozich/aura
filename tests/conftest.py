@@ -19,8 +19,13 @@ def db_conn(tmp_path):
 @pytest.fixture
 def seeded_db(db_conn):
     db_conn.execute(
-        "INSERT INTO books (title, author, pages) VALUES (?, ?, ?)",
-        ("Мир как воля и представление", "А. Шопенгауэр", 512),
+        "INSERT INTO users (name, email, password_hash, password_salt) VALUES (?, ?, ?, ?)",
+        ("Тестовый пользователь", "test@example.com", "hash", "salt"),
+    )
+    user_id = db_conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    db_conn.execute(
+        "INSERT INTO books (user_id, title, author, pages) VALUES (?, ?, ?, ?)",
+        (user_id, "Мир как воля и представление", "А. Шопенгауэр", 512),
     )
     book_id = db_conn.execute("SELECT last_insert_rowid()").fetchone()[0]
     db_conn.execute(
