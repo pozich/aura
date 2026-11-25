@@ -5,9 +5,11 @@ from pathlib import Path
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMenu,
     QProgressBar,
     QPushButton,
@@ -22,6 +24,13 @@ from ui.widgets.icon_button import CircleIconButton
 
 RECOMMENDATION_HUES = [
     "#4c1d95", "#9f1239", "#155e75", "#854d0e", "#166534", "#6b21a8",
+]
+
+SORT_MODES = [
+    ("added_desc", "Сначала новые"),
+    ("added_asc", "Сначала старые"),
+    ("title_asc", "По названию"),
+    ("author_asc", "По автору"),
 ]
 
 
@@ -181,6 +190,22 @@ class LibraryScreen(QWidget):
         self._state = None
         self._active_category: str | None = None
         self._books: list = []
+        self._search_query: str = ""
+        self._sort_mode: str = SORT_MODES[0][0]
+
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText("Поиск по названию или автору…")
+        self.search_input.textChanged.connect(self._on_search_changed)
+
+        self.sort_combo = QComboBox()
+        for mode, label in SORT_MODES:
+            self.sort_combo.addItem(label, mode)
+        self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
+
+        search_row = QHBoxLayout()
+        search_row.setContentsMargins(24, 0, 24, 0)
+        search_row.addWidget(self.search_input, 1)
+        search_row.addWidget(self.sort_combo)
 
         self.category_carousel = Carousel(slot_width=190, height=44)
         self.category_carousel.setVisible(False)
@@ -237,6 +262,7 @@ class LibraryScreen(QWidget):
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(0, 16, 0, 0)
+        main_layout.addLayout(search_row)
         main_layout.addWidget(self.category_carousel)
         main_layout.addWidget(self.book_carousel)
         main_layout.addLayout(info_panel)
@@ -261,7 +287,7 @@ class LibraryScreen(QWidget):
                 widget.setParent(None)
                 widget.deleteLater()
 
-        recommendations = list_recommendations()
+        recommendations = list_recommendations(self._state.current_user_id)
         self.recommendations_title.setVisible(bool(recommendations))
         for i, rec in enumerate(recommendations):
             self.recommendations_row.addWidget(RecommendationCard(rec, i))
@@ -297,8 +323,37 @@ class LibraryScreen(QWidget):
 
     def _visible_books(self):
         if self._active_category is None:
-            return list(self._state.books)
-        return self._state.books_in_category(self._active_category)
+            books = list(self._state.books)
+        else:
+            books = self._state.books_in_category(self._active_category)
+
+        query = self._search_query.strip().lower()
+        if query:
+            books = [
+                b for b in books
+                if query in (b.title or "").lower() or query in (b.author or "").lower()
+            ]
+
+        return self._sorted_books(books)
+
+    def _sorted_books(self, books):
+        if self._sort_mode == "title_asc":
+            return sorted(books, key=lambda b: (b.title or "").lower())
+        if self._sort_mode == "author_asc":
+            return sorted(books, key=lambda b: (b.author or "").lower())
+        if self._sort_mode == "added_asc":
+            return sorted(books, key=lambda b: b.added_at or "")
+        return sorted(books, key=lambda b: b.added_at or "", reverse=True)
+
+    def _on_search_changed(self, text: str):
+        self._search_query = text
+        if self._state is not None:
+            self._rebuild_cards()
+
+    def _on_sort_changed(self, _index: int):
+        self._sort_mode = self.sort_combo.currentData()
+        if self._state is not None:
+            self._rebuild_cards()
 
     def _rebuild_cards(self):
         self._books = self._visible_books()

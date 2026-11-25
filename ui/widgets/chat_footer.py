@@ -117,9 +117,9 @@ class ChatFooter(QFrame):
         if not text:
             return
 
-        from data.db import add_chat_message
+        from data.db import add_chat_message, get_api_key
 
-        add_chat_message("user", text)
+        add_chat_message(self._state.current_user_id, "user", text)
         self._state.msgs.append({"text": text, "me": True})
         self.input_field.clear()
         self.message_sent.emit()
@@ -130,7 +130,11 @@ class ChatFooter(QFrame):
 
         self._begin_request("ИИ печатает…")
         self._thread = ask_gemini_async(
-            prompt, self._on_reply, self._on_error, parent=self
+            prompt,
+            self._on_reply,
+            self._on_error,
+            api_key=get_api_key(self._state.current_user_id),
+            parent=self,
         )
         self._pending_context = context
 
@@ -141,15 +145,21 @@ class ChatFooter(QFrame):
         if not text:
             return
 
-        from data.db import add_chat_message
+        from data.db import add_chat_message, get_api_key
 
-        add_chat_message("user", text)
+        add_chat_message(self._state.current_user_id, "user", text)
         self._state.msgs.append({"text": text, "me": True})
         self.input_field.clear()
         self.message_sent.emit()
 
         self._begin_request("ИИ подбирает книги…")
-        self._thread = ask_magic_query_async(text, self._on_magic_reply, self._on_error, parent=self)
+        self._thread = ask_magic_query_async(
+            text,
+            self._on_magic_reply,
+            self._on_error,
+            api_key=get_api_key(self._state.current_user_id),
+            parent=self,
+        )
 
     def _on_magic_reply(self, results: list[dict]):
         self._thread = None
@@ -157,7 +167,7 @@ class ChatFooter(QFrame):
         from data.db import add_chat_message
 
         reply = self._format_magic_results(results)
-        add_chat_message("assistant", reply)
+        add_chat_message(self._state.current_user_id, "assistant", reply)
         self._state.msgs.append({"text": reply, "me": False})
         self._end_request()
 
@@ -198,7 +208,7 @@ class ChatFooter(QFrame):
         from data.db import add_chat_message
 
         reply = text.strip()
-        add_chat_message("assistant", reply)
+        add_chat_message(self._state.current_user_id, "assistant", reply)
         self._state.msgs.append({"text": reply, "me": False})
         self._end_request()
 

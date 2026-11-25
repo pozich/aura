@@ -16,6 +16,8 @@ KIND_ICON = {
     "book": "📖",
     "notes": "✎",
     "expert": "🧮",
+    "stats": "📊",
+    "history": "🕒",
 }
 
 WIDTH_PADDING = 16
@@ -124,6 +126,8 @@ class NavBar(QWidget):
         ("library", "Библиотека"),
         ("storage", "Хранилище"),
         ("expert", "Экспертная оценка"),
+        ("stats", "Статистика"),
+        ("history", "История"),
         ("settings", "Настройки"),
     ]
 

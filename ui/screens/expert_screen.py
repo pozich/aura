@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QCompleter,
     QDoubleSpinBox,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -120,8 +121,9 @@ def _spinbox(low: float, high: float, default: float) -> QDoubleSpinBox:
 
 
 class ExpertScreen(QWidget):
-    def __init__(self, parent=None):
+    def __init__(self, user_id: int, parent=None):
         super().__init__(parent)
+        self._user_id = user_id
         self._session_id: int | None = None
         self._criteria: list = []
         self._alternatives: list = []
@@ -258,9 +260,13 @@ class ExpertScreen(QWidget):
         left_column.addWidget(_card(grids_panel))
         left_column.addStretch()
 
+        self.export_button = QPushButton("Экспорт в CSV")
+        self.export_button.clicked.connect(self._on_export_results)
+
         results_panel = QVBoxLayout()
         results_panel.addWidget(_section_title("Результат и рекомендация"))
         results_panel.addWidget(self.results_table)
+        results_panel.addWidget(self.export_button)
         results_panel.addWidget(self.explanation, 1)
 
         right_column = QVBoxLayout()
@@ -295,7 +301,7 @@ class ExpertScreen(QWidget):
         self.calculate_button.setEnabled(ready)
 
     def _new_session(self):
-        self._session_id = create_session("Новая сессия", "")
+        self._session_id = create_session(self._user_id, "Новая сессия", "")
         self._criteria = []
         self._alternatives = []
         self._experts = []
@@ -342,7 +348,7 @@ class ExpertScreen(QWidget):
                 widget.setParent(None)
                 widget.deleteLater()
 
-        for row in list_sessions():
+        for row in list_sessions(self._user_id):
             self.sessions_row.addWidget(self._build_session_chip(row))
 
         new_chip = QPushButton("+ новая сессия")
@@ -399,7 +405,7 @@ class ExpertScreen(QWidget):
     def _refresh_book_completer(self):
         self._book_by_label = {}
         labels = []
-        for book in list_books():
+        for book in list_books(self._user_id):
             label = f"{book['title']} — {book['author']}" if book["author"] else book["title"]
             self._book_by_label[label] = book["id"]
             labels.append(label)
@@ -567,6 +573,29 @@ class ExpertScreen(QWidget):
         self._rebuild_criteria_table()
         self._refresh_results_table()
         self._show_explanation(result)
+
+    def _on_export_results(self):
+        if self.results_table.rowCount() == 0:
+            QMessageBox.information(self, "Нет данных", "Сначала рассчитайте результат.")
+            return
+
+        path, _filter = QFileDialog.getSaveFileName(
+            self, "Экспорт результатов", "expert_results.csv", "CSV (*.csv)"
+        )
+        if not path:
+            return
+
+        import csv
+
+        with open(path, "w", encoding="utf-8-sig", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["Альтернатива", "Балл", "Ранг"])
+            for row in range(self.results_table.rowCount()):
+                writer.writerow(
+                    [self.results_table.item(row, col).text() for col in range(3)]
+                )
+
+        QMessageBox.information(self, "Готово", f"Результаты сохранены в {path}")
 
     def _refresh_results_table(self):
         rows = list(list_results(self._session_id))

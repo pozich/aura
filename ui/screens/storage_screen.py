@@ -137,6 +137,7 @@ class AddItemModal(ModalOverlay):
 
     def __init__(self, parent=None):
         super().__init__("Добавить", parent)
+        self.user_id: int | None = None
 
         tab_row = QHBoxLayout()
         self.book_tab = QPushButton("Книга")
@@ -238,6 +239,7 @@ class AddItemModal(ModalOverlay):
         from data.db import add_book
 
         book_id = add_book(
+            self.user_id,
             title,
             self.book_author_input.text().strip() or None,
             source_path=self._book_source_path,
@@ -307,7 +309,7 @@ class AddItemModal(ModalOverlay):
             return
         from data.db import add_notebook
 
-        add_notebook(title)
+        add_notebook(self.user_id, title)
         self.note_title_input.clear()
         self.hide()
         self.note_created.emit()
@@ -356,6 +358,7 @@ class StorageScreen(QWidget):
 
     def refresh(self, state):
         self._state = state
+        self.add_modal.user_id = state.current_user_id
         self._rebuild_filters()
         self._rebuild_grid()
 
