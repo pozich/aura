@@ -9,3 +9,4 @@ __pycache__/
 *.db-wal
 covers/
 email_config.json
+gemini.key

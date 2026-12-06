@@ -20,6 +20,7 @@ from db import connection
 from db.CRUD.books import BookRepository
 from db.CRUD.categories import CategoryRepository
 from ui.catalog.library import LibraryPage
+from ui.catalog.settings import SettingsPage
 from ui.catalog.storage import StoragePage
 from ui.catalog.widgets import button
 from ui.styles import apply_theme
@@ -165,6 +166,7 @@ def main():
     db = connection.connect()
     try:
         connection.init_db(db)
+        window.register_screen("Настройки", SettingsPage(db))
         categories = CategoryRepository(db)
         books = BookRepository(db)
         window.set_categories(categories.list())

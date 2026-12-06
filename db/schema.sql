@@ -10,3 +10,8 @@ CREATE TABLE IF NOT EXISTS categories (
   id INTEGER PRIMARY KEY,
   title TEXT NOT NULL UNIQUE
 );
+
+CREATE TABLE IF NOT EXISTS api_credentials (
+  service TEXT PRIMARY KEY,
+  encrypted_key BLOB NOT NULL
+);

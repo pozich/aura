@@ -2,3 +2,4 @@ pytest
 PySide6
 ebooklib
 beautifulsoup4
+cryptography
