@@ -1,0 +1,12 @@
+CREATE TABLE IF NOT EXISTS books (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL CHECK (length (trim(title)) > 0),
+  author TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  category_id INTEGER REFERENCES categories (id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS categories (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL UNIQUE
+);
