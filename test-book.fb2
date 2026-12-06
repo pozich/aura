@@ -1,0 +1,11 @@
+<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">
+  <description>
+    <title-info>
+      <book-title>Солярис</book-title>
+      <author>
+        <first-name>Станислав</first-name>
+        <last-name>Лем</last-name>
+      </author>
+    </title-info>
+  </description>
+</FictionBook>

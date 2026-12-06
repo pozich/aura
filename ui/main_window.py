@@ -10,12 +10,14 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLineEdit,
     QMainWindow,
+    QMessageBox,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from data.app_settings import load_settings
+from data.gemini_settings import load_gemini_key
 from db import connection
 from db.CRUD.books import BookRepository
 from db.CRUD.categories import CategoryRepository
@@ -27,10 +29,13 @@ from ui.styles import apply_theme
 
 
 class CatalogWindow(QMainWindow):
-    add_book_requested = Signal(str, str, str)
+    add_book_requested = Signal(str, str, str, str, object)
     add_category_requested = Signal(str)
+    delete_category_requested = Signal(int)
+    delete_book_requested = Signal(int)
+    move_book_requested = Signal(int, object)
 
-    def __init__(self, theme="amoled"):
+    def __init__(self, theme="amoled", key_loader=None):
         super().__init__()
         self.setWindowTitle("Aura")
         self.setMinimumSize(1600, 900)
@@ -38,8 +43,12 @@ class CatalogWindow(QMainWindow):
         self.library = LibraryPage(theme)
         self.library.open_storage.connect(self.show_storage)
         self.library.add_category_requested.connect(self._request_category)
-        self.storage = StoragePage()
+        self.library.delete_category_requested.connect(self.delete_category_requested.emit)
+        self.storage = StoragePage(key_loader)
         self.storage.add_book_requested.connect(self.add_book_requested.emit)
+        self.storage.add_category_requested.connect(self._request_category)
+        self.storage.delete_book_requested.connect(self.delete_book_requested.emit)
+        self.storage.move_book_requested.connect(self.move_book_requested.emit)
 
         self.stack = QStackedWidget()
         self.screens = {}
@@ -136,7 +145,9 @@ class CatalogWindow(QMainWindow):
         self.storage.show_add_error(message)
 
     def set_categories(self, categories):
+        categories = list(categories)
         self.library.set_categories(categories)
+        self.storage.set_categories(categories)
 
     def _request_category(self):
         title, accepted = QInputDialog.getText(
@@ -157,10 +168,10 @@ def main():
     settings = load_settings()
     theme = settings["theme"]
     apply_theme(app, theme, settings["font_size"], settings["font_family"])
-    window = CatalogWindow(theme)
     db = connection.connect()
     try:
         connection.init_db(db)
+        window = CatalogWindow(theme, lambda: load_gemini_key(db))
         window.register_screen("Настройки", SettingsPage(db))
         categories = CategoryRepository(db)
         books = BookRepository(db)
@@ -182,9 +193,9 @@ def main():
                 return
             window.set_categories(categories.list())
 
-        def add_book(title, author):
+        def add_book(title, author, _path, category_title, cover_data):
             try:
-                books.add(title, author)
+                books.add(title, author, category_title=category_title, cover_data=cover_data)
             except ValueError as error:
                 window.show_add_error(str(error))
                 return
@@ -195,10 +206,50 @@ def main():
                     "Книга с таким названием и автором уже есть", 5000
                 )
                 return
+            window.set_categories(categories.list())
             window.book_saved(books.list())
+
+        def refresh_books():
+            window.set_books(books.list())
+
+        def confirm_delete(title, message):
+            buttons = QMessageBox.StandardButton
+            return QMessageBox.question(window, title, message, buttons.Yes | buttons.No, buttons.No) == buttons.Yes
+
+        def delete_book(book_id):
+            if not confirm_delete("Удалить книгу?", "Книга будет удалена из библиотеки и хранилища."):
+                return
+            try:
+                books.delete(book_id)
+            except sqlite3.Error:
+                window.statusBar().showMessage("Не удалось удалить книгу.", 5000)
+                return
+            refresh_books()
+
+        def delete_category(category_id):
+            if not confirm_delete("Удалить категорию?", "Книги из этой категории останутся в библиотеке."):
+                return
+            try:
+                categories.delete(category_id)
+            except sqlite3.Error:
+                window.statusBar().showMessage("Не удалось удалить категорию.", 5000)
+                return
+            window.set_categories(categories.list())
+            refresh_books()
+
+        def move_book(book_id, category_id):
+            try:
+                books.set_category(book_id, category_id)
+            except sqlite3.Error:
+                window.statusBar().showMessage("Не удалось изменить категорию книги.", 5000)
+                return
+            refresh_books()
 
         window.add_category_requested.connect(add_category)
         window.add_book_requested.connect(add_book)
+        window.delete_book_requested.connect(delete_book)
+        window.delete_category_requested.connect(delete_category)
+        window.move_book_requested.connect(move_book, Qt.ConnectionType.QueuedConnection)
         window.show()
         return app.exec()
     finally:
