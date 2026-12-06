@@ -3,12 +3,21 @@ import sys
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QFrame, QHBoxLayout, QInputDialog, QLineEdit,
-    QMainWindow, QStackedWidget, QVBoxLayout, QWidget,
+    QApplication,
+    QButtonGroup,
+    QFrame,
+    QHBoxLayout,
+    QInputDialog,
+    QLineEdit,
+    QMainWindow,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
 )
 
 from data.app_settings import load_settings
 from db import connection
+from db.CRUD.books import BookRepository
 from db.CRUD.categories import CategoryRepository
 from ui.catalog.library import LibraryPage
 from ui.catalog.storage import StoragePage
@@ -51,8 +60,13 @@ class CatalogWindow(QMainWindow):
         self.navigation = nav
         self.tabs = QButtonGroup(bar)
         for title in (
-            "Библиотека", "Хранилище", "Чат", "Экспертная оценка",
-            "Статистика", "История", "Настройки",
+            "Библиотека",
+            "Хранилище",
+            "Чат",
+            "Экспертная оценка",
+            "Статистика",
+            "История",
+            "Настройки",
         ):
             self._add_navigation_button(title)
         nav.addStretch()
@@ -129,7 +143,9 @@ class CatalogWindow(QMainWindow):
         self.library.set_categories(categories)
 
     def _request_category(self):
-        title, accepted = QInputDialog.getText(self, "Новая категория", "Название категории")
+        title, accepted = QInputDialog.getText(
+            self, "Новая категория", "Название категории"
+        )
         if accepted:
             self.add_category_requested.emit(title)
 
@@ -146,14 +162,13 @@ def main():
     theme = settings["theme"]
     apply_theme(app, theme, settings["font_size"], settings["font_family"])
     window = CatalogWindow(theme)
-    window.add_book_requested.connect(
-        lambda *_: window.show_add_error("Сохранение ещё не подключено.")
-    )
     db = connection.connect()
     try:
         connection.init_db(db)
         categories = CategoryRepository(db)
+        books = BookRepository(db)
         window.set_categories(categories.list())
+        window.set_books(books.list())
 
         def add_category(title):
             try:
@@ -164,11 +179,29 @@ def main():
             except sqlite3.IntegrityError as error:
                 if error.sqlite_errorname != "SQLITE_CONSTRAINT_UNIQUE":
                     raise
-                window.statusBar().showMessage("Категория с таким названием уже есть", 5000)
+                window.statusBar().showMessage(
+                    "Категория с таким названием уже есть", 5000
+                )
                 return
             window.set_categories(categories.list())
 
+        def add_book(title, author):
+            try:
+                books.add(title, author)
+            except ValueError as error:
+                window.show_add_error(str(error))
+                return
+            except sqlite3.IntegrityError as error:
+                if error.sqlite_errorname != "SQLITE_CONSTRAINT_UNIQUE":
+                    raise
+                window.statusBar().showMessage(
+                    "Книга с таким названием и автором уже есть", 5000
+                )
+                return
+            window.book_saved(books.list())
+
         window.add_category_requested.connect(add_category)
+        window.add_book_requested.connect(add_book)
         window.show()
         return app.exec()
     finally:
