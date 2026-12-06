@@ -1,10 +1,14 @@
-from PySide6.QtCore import QPointF, Qt, Signal
+from math import cos, sin, tau
+
+from PySide6.QtCore import QElapsedTimer, QPointF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QRadialGradient
-from PySide6.QtWidgets import QComboBox, QFrame, QLineEdit, QScrollArea, QWidget
+from PySide6.QtWidgets import (
+    QComboBox, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
+)
 
 from ui.styles import THEMES
 
-from .widgets import button, label
+from .widgets import button, card_cover, label
 
 
 PANEL_ACTION_STYLE = (
@@ -13,38 +17,79 @@ PANEL_ACTION_STYLE = (
 )
 
 
+def short_author(author):
+    names = []
+    for person in author.split(","):
+        parts = person.split()
+        if len(parts) in (2, 3):
+            if len(parts) == 3:
+                suffixes = ("ович", "евич", "овна", "евна", "ич")
+                if parts[-1].casefold().endswith(suffixes) and not parts[1].casefold().endswith(suffixes):
+                    parts = parts[1:] + parts[:1]
+            names.append("".join(f"{name[0]}." for name in parts[:-1]) + parts[-1])
+        else:
+            names.append(" ".join(parts))
+    return ", ".join(names)
+
+
 class LibraryPage(QWidget):
     open_storage = Signal()
-    search_changed = Signal(str)
     add_category_requested = Signal()
+    delete_category_requested = Signal(int)
 
     def __init__(self, theme):
         super().__init__()
         self.theme = theme
+        self.catalog = []
         self.books = []
-        self.catalog_has_books = False
-        self.category_titles = []
+        self.covers = {}
+        self.category_titles = {}
+        self.category_buttons = {}
+        self.category_remove_buttons = {}
+        self.category_id = None
         self.recommendations = []
         self.selected = 0
+        self.glow_clock = QElapsedTimer()
+        self.glow_clock.start()
+        self.glow_timer = QTimer(self, interval=42)
+        self.glow_timer.timeout.connect(self.update)
         self.search = QLineEdit(placeholderText="Поиск по названию или автору…")
-        self.search.textChanged.connect(self.search_changed.emit)
+        self.search.textChanged.connect(self._filter_books)
         self.sort = QComboBox()
         self.sort.addItems(["По дате добавления", "По названию"])
-        self.sort.currentIndexChanged.connect(self._select_sort)
+        self.sort.currentIndexChanged.connect(self._filter_books)
         self.categories = label("Категории", muted=True)
-        self.active_category = label("Все книги", size=32, bold=True)
+        light = THEMES[theme]["light"]
+        text_color = "#55483e" if light else "#bcbcbc"
+        active_color = "#3e3025" if light else "#f2f2f2"
+        hover_bg = "rgba(0, 0, 0, 12)" if light else "rgba(255, 255, 255, 19)"
+        self.category_button_style = (
+            "QPushButton {background: transparent; text-align: left; border: none;"
+            f"padding: 4px 8px; border-radius: 7px; font-size: 17px; color: {text_color}}}"
+            f"QPushButton:hover, QPushButton:focus {{background: {hover_bg}; color: {active_color}}}"
+            f"QPushButton:checked {{background: {hover_bg}; color: {active_color}; font-size: 26px; font-weight: bold}}"
+        )
+        self.all_books = button("Все книги", lambda: self._select_category(None))
+        self.all_books.setCheckable(True)
+        self.all_books.setChecked(True)
+        self.all_books.setStyleSheet(self.category_button_style)
+        self.all_books.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.all_books.setAccessibleName("Вернуться ко всем книгам")
         self.categories_hint = label("Добавьте книги, чтобы собрать свою библиотеку.", muted=True)
         self.categories_hint.setWordWrap(True)
         self.categories_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.other_categories = label("", size=18, muted=True)
-        self.other_categories.setWordWrap(True)
-        self.other_categories.setAlignment(Qt.AlignmentFlag.AlignTop)
+        category_content = QWidget()
+        self.category_rows = QVBoxLayout(category_content)
+        self.category_rows.setContentsMargins(0, 0, 0, 0)
+        self.category_rows.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.category_list = QScrollArea()
         self.category_list.setFrameShape(QFrame.Shape.NoFrame)
         self.category_list.setWidgetResizable(True)
-        self.category_list.setWidget(self.other_categories)
+        self.category_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.category_list.setWidget(category_content)
         self.category_list.setStyleSheet("QScrollArea {background: transparent}")
         self.category_list.viewport().setAutoFillBackground(False)
+        category_content.setAutoFillBackground(False)
         self.add_category = button("+\nДобавить категорию", self.add_category_requested.emit)
         self.add_category.setStyleSheet(PANEL_ACTION_STYLE)
         self.add_category.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -62,37 +107,91 @@ class LibraryPage(QWidget):
         self.empty_caption = label("Добавьте первую книгу, чтобы начать чтение.", muted=True)
         self.details = label("", size=22, bold=True)
         self.details.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.author = label("", size=15, muted=True)
+        self.author.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.previous_book = button("‹", lambda: self._step(-1))
         self.next_book = button("›", lambda: self._step(1))
         for widget in (
-            self.search, self.sort, self.categories, self.active_category,
+            self.search, self.sort, self.categories, self.all_books,
             self.categories_hint, self.category_list, self.add_category,
             self.right_title, self.recommendations_hint, self.add_link,
             self.recommendations_list, self.empty_title, self.empty_caption,
-            self.details, self.previous_book, self.next_book,
+            self.details, self.author, self.previous_book, self.next_book,
         ):
             widget.setParent(self)
         self._refresh()
 
     def set_books(self, books):
-        self.catalog_has_books = bool(books)
-        self.set_search_results(books)
-
-    def set_search_results(self, books):
-        self.books = list(books)
-        self.selected = 0
-        self._select_sort(self.sort.currentIndex())
+        self.catalog = list(books)
+        self.covers.clear()
+        self._filter_books()
 
     def set_recommendations(self, titles):
         self.recommendations = list(titles)
         self._refresh()
 
     def set_categories(self, categories):
-        self.category_titles = [category.title for category in categories]
-        self._refresh()
+        self.category_titles = {category.id: category.title for category in categories}
+        if self.category_id not in self.category_titles:
+            self.category_id = None
+        self.category_buttons.clear()
+        self.category_remove_buttons.clear()
+        light = THEMES[self.theme]["light"]
+        icon_color = "#796b60" if light else "#818181"
+        hover_color = "#55483e" if light else "#adadad"
+        while self.category_rows.count():
+            old_row = self.category_rows.takeAt(0).widget()
+            old_row.hide()
+            old_row.deleteLater()
+        for category_id, category_title in self.category_titles.items():
+            row = QWidget()
+            layout = QHBoxLayout(row)
+            layout.setContentsMargins(0, 0, 4, 0)
+            display_title = category_title.replace("&", "&&")
+            title = button(display_title, lambda checked=False, id_=category_id: self._select_category(id_))
+            title.setCheckable(True)
+            title.setFixedHeight(46)
+            title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            title.setCursor(Qt.CursorShape.PointingHandCursor)
+            title.setToolTip(category_title)
+            title.setStyleSheet(self.category_button_style)
+            self.category_buttons[category_id] = title
+            remove = button("×", lambda checked=False, id_=category_id: self.delete_category_requested.emit(id_))
+            remove.setFixedSize(36, 36)
+            size_policy = remove.sizePolicy()
+            size_policy.setRetainSizeWhenHidden(True)
+            remove.setSizePolicy(size_policy)
+            remove.setStyleSheet(
+                "QPushButton {background: transparent; border: none; padding: 0; font-size: 24px;"
+                f"color: {icon_color}}}"
+                f"QPushButton:hover, QPushButton:focus {{background: transparent; color: {hover_color}}}"
+            )
+            remove.setToolTip("Удалить категорию")
+            remove.setAccessibleName(f"Удалить категорию «{category_title}»")
+            self.category_remove_buttons[category_id] = remove
+            layout.addWidget(title, 1)
+            layout.addWidget(remove)
+            self.category_rows.addWidget(row)
+        self._select_category(self.category_id)
 
-    def _select_sort(self, index):
-        self.books.sort(key=(lambda book: book.title.casefold()) if index else (lambda book: book.id))
+    def _select_category(self, category_id):
+        self.category_id = category_id
+        self.all_books.setChecked(category_id is None)
+        for id_, tab in self.category_buttons.items():
+            tab.setChecked(id_ == category_id)
+            self.category_remove_buttons[id_].setVisible(id_ != category_id)
+        self._filter_books()
+
+    def _filter_books(self):
+        category = self.category_titles.get(self.category_id)
+        query = self.search.text().strip().casefold()
+        self.books = [
+            book for book in self.catalog
+            if (category is None or book.category_title == category)
+            and (query in book.title.casefold() or query in book.author.casefold())
+        ]
+        self.books.sort(key=(lambda book: book.title.casefold()) if self.sort.currentIndex() else (lambda book: book.id))
+        self.selected = 0
         self._refresh()
 
     def _step(self, direction):
@@ -101,36 +200,39 @@ class LibraryPage(QWidget):
 
     def _refresh(self):
         has_books = bool(self.books)
-        self.search.setVisible(self.catalog_has_books)
-        self.sort.setVisible(self.catalog_has_books)
-        self.right_title.setVisible(self.catalog_has_books)
-        self.recommendations_hint.setVisible(not self.catalog_has_books)
-        self.add_link.setVisible(not self.catalog_has_books)
-        self.recommendations_list.setVisible(self.catalog_has_books)
+        has_catalog = bool(self.catalog)
+        has_categories = bool(self.category_titles)
+        self.search.setVisible(has_catalog)
+        self.sort.setVisible(has_catalog)
+        self.right_title.setVisible(has_catalog)
+        self.recommendations_hint.setVisible(not has_catalog)
+        self.add_link.setVisible(not has_catalog)
+        self.recommendations_list.setVisible(has_catalog)
         self.recommendations_list.setText("\n\n".join(self.recommendations[:5]) or "Рекомендаций пока нет")
         self.empty_title.setVisible(not has_books)
         self.empty_caption.setVisible(not has_books)
-        if not has_books and self.search.text():
+        if not has_books and self.search.text().strip():
             self.empty_title.setText("Книги не найдены")
             self.empty_caption.setText("Попробуйте изменить запрос.")
+        elif self.category_id is not None:
+            self.empty_title.setText("В этой категории пока нет книг")
+            self.empty_caption.setText("Добавьте или перенесите сюда книгу в хранилище.")
         else:
             self.empty_title.setText("В библиотеке пока нет книг")
             self.empty_caption.setText("Добавьте первую книгу, чтобы начать чтение.")
-        self.categories.setVisible(self.catalog_has_books)
-        self.active_category.setVisible(self.catalog_has_books)
-        self.categories_hint.setVisible(not self.catalog_has_books)
-        titles = self.category_titles or list(dict.fromkeys(
-            book.category_title for book in self.books if book.category_title
-        ))
-        self.category_list.setVisible(bool(titles))
-        self.other_categories.setText("\n\n".join(titles))
-        self.other_categories.setMinimumHeight(self.other_categories.sizeHint().height())
+        self.categories.setVisible(has_catalog or has_categories)
+        self.all_books.setVisible(has_catalog or has_categories)
+        self.categories_hint.setVisible(not has_catalog and not has_categories)
+        self.category_list.setVisible(has_categories)
         self.details.setVisible(has_books)
+        self.author.setVisible(has_books)
         self.previous_book.setVisible(self.selected > 0)
         self.next_book.setVisible(self.selected + 1 < len(self.books))
         if has_books:
             book = self.books[self.selected]
-            self.details.setText(f"{book.author}\n{book.title}")
+            self.author.setText(short_author(book.author))
+            self.author.setToolTip(book.author)
+            self.details.setText(book.title)
         self._position_widgets()
         self.update()
 
@@ -138,19 +240,28 @@ class LibraryPage(QWidget):
         super().resizeEvent(event)
         self._position_widgets()
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.glow_timer.start()
+
+    def hideEvent(self, event):
+        self.glow_timer.stop()
+        super().hideEvent(event)
+
     def _position_widgets(self):
         width = self.width()
         mid = width // 2
         self.search.setGeometry(28, 29, max(200, width - 352), 43)
         self.sort.setGeometry(width - 308, 29, 280, 43)
-        self.categories.setGeometry(32, 111, 222, 30)
-        self.active_category.setGeometry(32, 176, 220, 45)
+        self.categories.setGeometry(32, 111, 116, 30)
+        self.all_books.setGeometry(44, 148, 204, 46)
         self.categories_hint.setGeometry(44, 111, 250, 56)
         action_y = (self.height() - 126) // 2
-        if self.catalog_has_books:
+        has_sidebar = bool(self.catalog or self.category_titles)
+        if has_sidebar:
             action_y = max(action_y, 390)
         self.add_category.setGeometry(40, action_y, 258, 126)
-        list_y = 235 if self.catalog_has_books else 178
+        list_y = 200
         self.category_list.setGeometry(44, list_y, 250, max(0, action_y - list_y))
         self.right_title.setGeometry(width - 290, 111, 250, 36)
         self.recommendations_hint.setGeometry(width - 290, 111, 250, 56)
@@ -161,7 +272,8 @@ class LibraryPage(QWidget):
         for widget, y in ((self.empty_title, -28), (self.empty_caption, 13)):
             widget.setGeometry(mid - 330, self.height() // 2 + y, 660, 35)
             widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.details.setGeometry(mid - 320, 503, 640, 75)
+        self.author.setGeometry(mid - 280, 505, 560, 25)
+        self.details.setGeometry(mid - 280, 532, 560, 42)
         self.previous_book.setGeometry(mid - 344, 520, 44, 42)
         self.next_book.setGeometry(mid + 300, 520, 44, 42)
 
@@ -172,12 +284,26 @@ class LibraryPage(QWidget):
         center = width / 2
         palette = THEMES[self.theme]
         painter.fillRect(self.rect(), QColor(palette["bg"]))
-        glow = QRadialGradient(QPointF(center, height / 2), 440)
         color = QColor("#ffffff" if self.theme == "amoled" else palette["accent"])
-        for stop, alpha in ((0, 51), (0.43, 29), (0.74, 9), (1, 0)):
-            color.setAlpha(alpha)
-            glow.setColorAt(stop, color)
-        painter.fillRect(self.rect(), glow)
+        seconds = self.glow_clock.elapsed() / 1000
+        bubbles = (
+            (0.38, 0.45, 0.29, 22, 18, 0.4),
+            (0.59, 0.57, 0.31, 20, 24, 2.1),
+            (0.50, 0.25, 0.18, 14, 16, 4.5),
+            (0.44, 0.73, 0.17, 12, 21, 5.3),
+            (0.68, 0.33, 0.16, 13, 26, 3.2),
+        )
+        painter.setPen(Qt.PenStyle.NoPen)
+        for x, y, size, opacity, period, phase in bubbles:
+            angle = seconds * tau / period + phase
+            point = QPointF(width * (x + 0.085 * sin(angle)), height * (y + 0.12 * cos(angle)))
+            radius = max(1, min(width, height) * size)
+            glow = QRadialGradient(point, radius)
+            for stop, strength in ((0, 1), (0.32, 0.66), (0.70, 0.16), (1, 0)):
+                color.setAlpha(round(opacity * strength))
+                glow.setColorAt(stop, color)
+            painter.setBrush(glow)
+            painter.drawEllipse(point, radius, radius)
 
         colors = ("#791b3a", "#155e75", "#44306b", "#284d58", "#532867")
         for i in range(max(0, self.selected - 2), min(len(self.books), self.selected + 3)):
@@ -186,11 +312,19 @@ class LibraryPage(QWidget):
             h = w * 3 // 2
             x = round(center + offset * 250 - w / 2)
             y = 145 + (306 - h) // 2
+            book = self.books[i]
+            cache_key = (book.id, w)
+            if cache_key not in self.covers:
+                self.covers[cache_key] = card_cover(book.cover_data, w, h)
+            cover = self.covers[cache_key]
+            if not cover.isNull():
+                painter.drawPixmap(x, y, cover)
+                continue
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(colors[i % len(colors)]))
             painter.drawRoundedRect(x, y, w, h, 10, 10)
             painter.setPen(QColor("#ffffff"))
-            text = painter.fontMetrics().elidedText(self.books[i].title, Qt.TextElideMode.ElideRight, w - 24)
+            text = painter.fontMetrics().elidedText(book.title, Qt.TextElideMode.ElideRight, w - 24)
             painter.drawText(x + 12, y + h - 45, text)
 
         for x, direction in ((0, 1), (width, -1)):

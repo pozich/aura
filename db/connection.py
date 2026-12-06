@@ -15,3 +15,8 @@ def connect():
 
 def init_db(db):
     db.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        columns = {row[1] for row in db.execute("PRAGMA table_info(books)")}
+        if "cover_data" not in columns:
+            db.execute("ALTER TABLE books ADD COLUMN cover_data BLOB")

@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS books (
   title TEXT NOT NULL CHECK (length (trim(title)) > 0),
   author TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
+  cover_data BLOB,
   category_id INTEGER REFERENCES categories (id) ON DELETE SET NULL
 );
 

@@ -6,14 +6,24 @@ class BookRepository:
     def __init__(self, db):
         self.db = db
 
-    def add(self, title, author):
+    def add(self, title, author, *, category_title=None, cover_data=None):
         title = required_text(title, "Название")
         author = required_text(author, "Автор")
 
         with self.db:
+            category_id = None
+            if category_title:
+                category_title = required_text(category_title, "Категория")
+                self.db.execute(
+                    "INSERT INTO categories(title) VALUES (?) ON CONFLICT(title) DO NOTHING",
+                    (category_title,),
+                )
+                category_id = self.db.execute(
+                    "SELECT id FROM categories WHERE title = ?", (category_title,)
+                ).fetchone()[0]
             cursor = self.db.execute(
-                "INSERT INTO books(title, author) VALUES (?, ?)",
-                (title, author),
+                "INSERT INTO books(title, author, category_id, cover_data) VALUES (?, ?, ?, ?)",
+                (title, author, category_id, cover_data),
             )
         return cursor.lastrowid
 
@@ -35,7 +45,7 @@ class BookRepository:
 
     def list(self):
         rows = self.db.execute("""
-                               SELECT b.id, b.title, b.author, c.title AS category_title 
+                               SELECT b.id, b.title, b.author, c.title AS category_title, b.cover_data
                                FROM books AS b LEFT JOIN categories AS c ON c.id = b.category_id
                                ORDER BY b.id
                                """).fetchall()
@@ -45,7 +55,7 @@ class BookRepository:
         pattern = f"%{query.strip()}%"
         rows = self.db.execute(
             """
-                               SELECT b.id, b.title, b.author, c.title AS category_title 
+                               SELECT b.id, b.title, b.author, c.title AS category_title, b.cover_data
                                FROM books AS b LEFT JOIN categories AS c ON c.id = b.category_id 
                                WHERE b.title LIKE ? ORDER BY b.title, b.id
                                """,

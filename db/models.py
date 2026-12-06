@@ -7,6 +7,7 @@ class Book:
     title: str
     author: str
     category_title: str | None = None
+    cover_data: bytes | None = None
 
 
 @dataclass

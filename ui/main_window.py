@@ -28,7 +28,6 @@ from ui.styles import apply_theme
 
 class CatalogWindow(QMainWindow):
     add_book_requested = Signal(str, str, str)
-    search_requested = Signal(str)
     add_category_requested = Signal(str)
 
     def __init__(self, theme="amoled"):
@@ -38,7 +37,6 @@ class CatalogWindow(QMainWindow):
         self.resize(1600, 900)
         self.library = LibraryPage(theme)
         self.library.open_storage.connect(self.show_storage)
-        self.library.search_changed.connect(self.search_requested.emit)
         self.library.add_category_requested.connect(self._request_category)
         self.storage = StoragePage()
         self.storage.add_book_requested.connect(self.add_book_requested.emit)
@@ -136,9 +134,6 @@ class CatalogWindow(QMainWindow):
 
     def show_add_error(self, message):
         self.storage.show_add_error(message)
-
-    def set_search_results(self, books):
-        self.library.set_search_results(books)
 
     def set_categories(self, categories):
         self.library.set_categories(categories)
