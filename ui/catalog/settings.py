@@ -1,7 +1,7 @@
 import sqlite3
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Qt, Signal, Slot
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFormLayout, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from data.gemini_client import check_key
 from data.gemini_settings import (
@@ -36,9 +36,11 @@ class KeyCheckTask(QRunnable):
 class SettingsPage(QWidget):
     sign_out_requested = Signal()
 
-    def __init__(self, db):
+    def __init__(self, db, users, user_id):
         super().__init__()
         self.db = db
+        self.users = users
+        self.user_id = user_id
         self.configured = False
         self.editing = True
         self.checking = False
@@ -70,6 +72,8 @@ class SettingsPage(QWidget):
         layout.setSpacing(16)
         layout.addWidget(label("Настройки", size=24, bold=True))
         layout.addSpacing(8)
+        layout.addWidget(self._build_profile(), alignment=Qt.AlignmentFlag.AlignLeft)
+        layout.addSpacing(8)
         layout.addWidget(label("Gemini API", size=18, bold=True))
         layout.addLayout(row)
         layout.addWidget(self.status)
@@ -78,6 +82,91 @@ class SettingsPage(QWidget):
         self.sign_out_button.setFixedHeight(42)
         layout.addWidget(self.sign_out_button, alignment=Qt.AlignmentFlag.AlignLeft)
         self._show_status()
+
+    def _build_profile(self):
+        section = QWidget()
+        section.setFixedWidth(680)
+        layout = QVBoxLayout(section)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(label("Профиль", size=18, bold=True))
+
+        self.saved_name = ""
+        self.name_input = QLineEdit(readOnly=True)
+        self.name_input.setAccessibleName("Имя")
+        self.name_input.returnPressed.connect(self._save_profile_name)
+        self.email_input = QLineEdit(readOnly=True)
+        self.email_input.setAccessibleName("Почта")
+        self.edit_name_button = button("Изменить имя", self._edit_or_save_profile_name)
+        self.cancel_name_button = button("Отмена", self._cancel_profile_edit)
+        self.cancel_name_button.hide()
+        for control in (self.name_input, self.email_input, self.edit_name_button, self.cancel_name_button):
+            control.setFixedHeight(42)
+        name_row = QHBoxLayout()
+        name_row.addWidget(self.name_input, 1)
+        name_row.addWidget(self.edit_name_button)
+        name_row.addWidget(self.cancel_name_button)
+
+        form = QFormLayout()
+        form.addRow(label("Имя", muted=True), name_row)
+        form.addRow(label("Почта", muted=True), self.email_input)
+        layout.addLayout(form)
+        self.profile_status = label("", size=14, muted=True)
+        self.profile_status.setWordWrap(True)
+        self.profile_status.setMinimumHeight(22)
+        layout.addWidget(self.profile_status)
+
+        try:
+            profile = self.users.get_profile(self.user_id)
+        except sqlite3.Error:
+            profile = None
+        if profile is None:
+            self.edit_name_button.setEnabled(False)
+            self.profile_status.setText("Не удалось загрузить профиль.")
+        else:
+            self.saved_name = profile.name
+            self.name_input.setText(profile.name)
+            self.email_input.setText(profile.email)
+        return section
+
+    def _edit_or_save_profile_name(self):
+        if self.name_input.isReadOnly():
+            self._set_profile_editing(True)
+            self.profile_status.clear()
+            self.name_input.setFocus()
+            self.name_input.selectAll()
+        else:
+            self._save_profile_name()
+
+    def _set_profile_editing(self, editing):
+        self.name_input.setReadOnly(not editing)
+        self.edit_name_button.setText("Сохранить" if editing else "Изменить имя")
+        self.cancel_name_button.setVisible(editing)
+
+    def _cancel_profile_edit(self):
+        self.name_input.setText(self.saved_name)
+        self.profile_status.clear()
+        self._set_profile_editing(False)
+        self.edit_name_button.setFocus()
+
+    def _save_profile_name(self):
+        if self.name_input.isReadOnly():
+            return
+        try:
+            name = self.users.update_name(self.user_id, self.name_input.text())
+        except ValueError as error:
+            self.profile_status.setText(str(error))
+            self.name_input.setFocus()
+            return
+        except sqlite3.Error:
+            name = None
+        if name is None:
+            self.profile_status.setText("Не удалось сохранить имя.")
+            return
+        self.saved_name = name
+        self.name_input.setText(name)
+        self.profile_status.setText("Имя сохранено.")
+        self._set_profile_editing(False)
+        self.edit_name_button.setFocus()
 
     def cancel_key_check(self):
         self.pending_key = None

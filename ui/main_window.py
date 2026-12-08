@@ -167,10 +167,10 @@ class CatalogWindow(QMainWindow):
         self.show_library()
 
 
-def _create_catalog_window(db, theme, user_id):
+def _create_catalog_window(db, theme, users, user_id):
     window = CatalogWindow(theme, lambda: load_gemini_key(db))
     window.user_id = user_id
-    settings_page = SettingsPage(db)
+    settings_page = SettingsPage(db, users, user_id)
     settings_page.sign_out_requested.connect(window.sign_out_requested.emit)
     window.register_screen("Настройки", settings_page)
     categories = CategoryRepository(db, user_id)
@@ -314,7 +314,7 @@ def main():
                             auth, "Перенос каталога", "Не удалось перенести старый каталог. "
                             "Данные сохранены. Повторите попытку при следующем входе.",
                         )
-            catalog = _create_catalog_window(db, theme, user_id)
+            catalog = _create_catalog_window(db, theme, users, user_id)
             catalog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             catalog.sign_out_requested.connect(sign_out)
             previous, auth = auth, None
