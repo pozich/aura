@@ -14,9 +14,33 @@ def connect():
 
 
 def init_db(db):
-    db.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+    schema = SCHEMA_PATH.read_text(encoding="utf-8")
     with db:
         db.execute("BEGIN IMMEDIATE")
-        columns = {row[1] for row in db.execute("PRAGMA table_info(books)")}
-        if "cover_data" not in columns:
-            db.execute("ALTER TABLE books ADD COLUMN cover_data BLOB")
+        book_columns = {row[1] for row in db.execute("PRAGMA table_info(books)")}
+        category_columns = {row[1] for row in db.execute("PRAGMA table_info(categories)")}
+        old_books = bool(book_columns) and "user_id" not in book_columns
+        old_categories = bool(category_columns) and "user_id" not in category_columns
+        if old_books:
+            db.execute("ALTER TABLE books RENAME TO legacy_books")
+        if old_categories:
+            db.execute("ALTER TABLE categories RENAME TO legacy_categories")
+
+        statement = ""
+        for line in schema.splitlines(keepends=True):
+            statement += line
+            if sqlite3.complete_statement(statement):
+                db.execute(statement)
+                statement = ""
+
+        if old_categories:
+            db.execute("INSERT INTO categories(id, title) SELECT id, title FROM legacy_categories")
+        if old_books:
+            cover = "cover_data" if "cover_data" in book_columns else "NULL"
+            db.execute(f"""
+                INSERT INTO books(id, title, author, description, category_id, cover_data)
+                SELECT id, title, author, description, category_id, {cover} FROM legacy_books
+                """)
+            db.execute("DROP TABLE legacy_books")
+        if old_categories:
+            db.execute("DROP TABLE legacy_categories")

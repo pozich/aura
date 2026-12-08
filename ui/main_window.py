@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from data.app_settings import load_settings
 from data.gemini_settings import load_gemini_key
 from db import connection
+from db.catalog_ownership import claim_unassigned_catalog, has_unassigned_catalog
 from db.CRUD.books import BookRepository
 from db.CRUD.categories import CategoryRepository
 from db.CRUD.users import UserRepository
@@ -169,8 +170,8 @@ def _create_catalog_window(db, theme, user_id):
     window = CatalogWindow(theme, lambda: load_gemini_key(db))
     window.user_id = user_id
     window.register_screen("Настройки", SettingsPage(db))
-    categories = CategoryRepository(db)
-    books = BookRepository(db)
+    categories = CategoryRepository(db, user_id)
+    books = BookRepository(db, user_id)
     window.set_categories(categories.list())
     window.set_books(books.list())
 
@@ -264,6 +265,22 @@ def main():
             nonlocal catalog
             if catalog is not None:
                 return
+            if has_unassigned_catalog(db):
+                buttons = QMessageBox.StandardButton
+                answer = QMessageBox.question(
+                    auth, "Перенести старый каталог?",
+                    "В Aura есть книги или категории, добавленные до появления аккаунтов. "
+                    "Перенести их в аккаунт, в который вы только что вошли?",
+                    buttons.Yes | buttons.No, buttons.No,
+                )
+                if answer == buttons.Yes:
+                    try:
+                        claim_unassigned_catalog(db, user_id)
+                    except sqlite3.Error:
+                        QMessageBox.warning(
+                            auth, "Перенос каталога", "Не удалось перенести старый каталог. "
+                            "Данные сохранены. Повторите попытку при следующем входе.",
+                        )
             catalog = _create_catalog_window(db, theme, user_id)
             catalog.setGeometry(auth.geometry())
             if auth.isMaximized():

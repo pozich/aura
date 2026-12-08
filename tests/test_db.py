@@ -10,7 +10,12 @@ def test_search_finds_added_book():
 
     try:
         init_db(db)
-        books = BookRepository(db)
+        user_id = db.execute(
+            "INSERT INTO users(email, name, password_hash) VALUES (?, ?, ?)",
+            ("test@example.org", "Test", "unused"),
+        ).lastrowid
+        db.commit()
+        books = BookRepository(db, user_id)
 
         book_id = books.add("Солярис", "Станислав Лем")
         found = books.search("ляр")

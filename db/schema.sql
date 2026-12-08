@@ -1,17 +1,3 @@
-CREATE TABLE IF NOT EXISTS books (
-  id INTEGER PRIMARY KEY,
-  title TEXT NOT NULL CHECK (length (trim(title)) > 0),
-  author TEXT NOT NULL,
-  description TEXT NOT NULL DEFAULT '',
-  cover_data BLOB,
-  category_id INTEGER REFERENCES categories (id) ON DELETE SET NULL
-);
-
-CREATE TABLE IF NOT EXISTS categories (
-  id INTEGER PRIMARY KEY,
-  title TEXT NOT NULL UNIQUE
-);
-
 CREATE TABLE IF NOT EXISTS api_credentials (
   service TEXT PRIMARY KEY,
   encrypted_key BLOB NOT NULL
@@ -23,3 +9,24 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT NOT NULL,
   password_hash TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS categories (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL,
+  user_id INTEGER REFERENCES users (id),
+  UNIQUE (user_id, title),
+  UNIQUE (id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS books (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL CHECK (length (trim(title)) > 0),
+  author TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  cover_data BLOB,
+  category_id INTEGER REFERENCES categories (id) ON DELETE SET NULL,
+  user_id INTEGER REFERENCES users (id),
+  FOREIGN KEY (category_id, user_id) REFERENCES categories (id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS books_by_owner ON books (user_id);
