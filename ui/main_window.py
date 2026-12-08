@@ -37,6 +37,7 @@ class CatalogWindow(QMainWindow):
     delete_category_requested = Signal(int)
     delete_book_requested = Signal(int)
     move_book_requested = Signal(int, object)
+    sign_out_requested = Signal()
 
     def __init__(self, theme="amoled", key_loader=None):
         super().__init__()
@@ -169,7 +170,9 @@ class CatalogWindow(QMainWindow):
 def _create_catalog_window(db, theme, user_id):
     window = CatalogWindow(theme, lambda: load_gemini_key(db))
     window.user_id = user_id
-    window.register_screen("Настройки", SettingsPage(db))
+    settings_page = SettingsPage(db)
+    settings_page.sign_out_requested.connect(window.sign_out_requested.emit)
+    window.register_screen("Настройки", settings_page)
     categories = CategoryRepository(db, user_id)
     books = BookRepository(db, user_id)
     window.set_categories(categories.list())
@@ -235,6 +238,8 @@ def _create_catalog_window(db, theme, user_id):
         refresh_books()
 
     def move_book(book_id, category_id):
+        if window.user_id is None:
+            return
         try:
             books.set_category(book_id, category_id)
         except sqlite3.Error:
@@ -258,12 +263,40 @@ def main():
     db = connection.connect()
     try:
         connection.init_db(db)
-        auth = AuthWindow(UserRepository(db))
+        users = UserRepository(db)
+        auth = None
         catalog = None
 
-        def open_catalog(user_id):
+        def replace_window(current, next_window):
+            next_window.setGeometry(current.normalGeometry())
+            if current.isMaximized():
+                next_window.showMaximized()
+            else:
+                next_window.show()
+            current.close()
+
+        def show_auth(previous=None):
+            nonlocal auth
+            auth = AuthWindow(users)
+            auth.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            auth.authenticated.connect(open_catalog)
+            if previous is None:
+                auth.show()
+            else:
+                replace_window(previous, auth)
+
+        def sign_out():
             nonlocal catalog
-            if catalog is not None:
+            if catalog is None:
+                return
+            previous, catalog = catalog, None
+            previous.user_id = None
+            previous.screens["Настройки"].cancel_key_check()
+            show_auth(previous)
+
+        def open_catalog(user_id):
+            nonlocal auth, catalog
+            if auth is None:
                 return
             if has_unassigned_catalog(db):
                 buttons = QMessageBox.StandardButton
@@ -282,15 +315,12 @@ def main():
                             "Данные сохранены. Повторите попытку при следующем входе.",
                         )
             catalog = _create_catalog_window(db, theme, user_id)
-            catalog.setGeometry(auth.geometry())
-            if auth.isMaximized():
-                catalog.showMaximized()
-            else:
-                catalog.show()
-            auth.close()
+            catalog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            catalog.sign_out_requested.connect(sign_out)
+            previous, auth = auth, None
+            replace_window(previous, catalog)
 
-        auth.authenticated.connect(open_catalog)
-        auth.show()
+        show_auth()
         return app.exec()
     finally:
         db.close()

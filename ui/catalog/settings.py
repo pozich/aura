@@ -1,6 +1,6 @@
 import sqlite3
 
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Slot
+from PySide6.QtCore import QObject, QRunnable, QThreadPool, Qt, Signal, Slot
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from data.gemini_client import check_key
@@ -34,6 +34,8 @@ class KeyCheckTask(QRunnable):
 
 
 class SettingsPage(QWidget):
+    sign_out_requested = Signal()
+
     def __init__(self, db):
         super().__init__()
         self.db = db
@@ -72,7 +74,13 @@ class SettingsPage(QWidget):
         layout.addLayout(row)
         layout.addWidget(self.status)
         layout.addStretch()
+        self.sign_out_button = button("Выйти из аккаунта", self.sign_out_requested.emit)
+        self.sign_out_button.setFixedHeight(42)
+        layout.addWidget(self.sign_out_button, alignment=Qt.AlignmentFlag.AlignLeft)
         self._show_status()
+
+    def cancel_key_check(self):
+        self.pending_key = None
 
     def _paste_key(self):
         text = QApplication.clipboard().text().strip()
@@ -140,6 +148,8 @@ class SettingsPage(QWidget):
 
     @Slot(str, str)
     def _key_checked(self, model, error):
+        if self.pending_key is None:
+            return
         new_key, self.pending_key = self.pending_key, None
         self.checking = False
         self._update_controls()
