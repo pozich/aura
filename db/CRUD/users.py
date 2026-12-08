@@ -1,6 +1,7 @@
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
+from db.models import UserProfile
 from db.validation import required_text
 
 
@@ -45,6 +46,18 @@ class UserRepository:
         except VerifyMismatchError:
             return None
         return user_id
+
+    def get_profile(self, user_id):
+        row = self.db.execute(
+            "SELECT id, email, name FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        return UserProfile(*row) if row is not None else None
+
+    def update_name(self, user_id, name):
+        name = required_text(name, "Имя")
+        with self.db:
+            cursor = self.db.execute("UPDATE users SET name = ? WHERE id = ?", (name, user_id))
+        return name if cursor.rowcount else None
 
     @staticmethod
     def _normalize_email(email):

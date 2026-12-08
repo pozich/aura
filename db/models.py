@@ -14,3 +14,10 @@ class Book:
 class Category:
     id: int
     title: str
+
+
+@dataclass
+class UserProfile:
+    id: int
+    email: str
+    name: str

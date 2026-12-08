@@ -39,3 +39,27 @@ def test_authentication_verifies_salted_hash_and_preserves_password_spaces():
         assert users.authenticate("second@example.com", password) == second_id
         assert users.authenticate("first@example.com", password.strip()) is None
         assert users.authenticate("missing@example.com", password) is None
+
+
+def test_profile_rename_persists_and_only_changes_selected_account(tmp_path):
+    db_path = tmp_path / "aura.db"
+    with closing(sqlite3.connect(db_path)) as db:
+        init_db(db)
+        users = UserRepository(db)
+        first_id = users.register("first@example.com", "First", "sample password")
+        second_id = users.register("second@example.com", "Second", "sample password")
+
+        with pytest.raises(ValueError, match="Имя"):
+            users.update_name(first_id, " ")
+        assert users.get_profile(first_id).name == "First"
+        assert users.update_name(first_id, "  New name  ") == "New name"
+        assert users.update_name(second_id + 1, "Missing") is None
+
+    with closing(sqlite3.connect(db_path)) as db:
+        users = UserRepository(db)
+        logged_in = users.authenticate("first@example.com", "sample password")
+        profile = users.get_profile(logged_in)
+        assert profile.id == first_id
+        assert profile.email == "first@example.com"
+        assert profile.name == "New name"
+        assert users.get_profile(second_id).name == "Second"
