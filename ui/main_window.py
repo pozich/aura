@@ -21,6 +21,8 @@ from data.gemini_settings import load_gemini_key
 from db import connection
 from db.CRUD.books import BookRepository
 from db.CRUD.categories import CategoryRepository
+from db.CRUD.users import UserRepository
+from ui.auth import AuthWindow
 from ui.catalog.library import LibraryPage
 from ui.catalog.settings import SettingsPage
 from ui.catalog.storage import StoragePage
@@ -163,6 +165,90 @@ class CatalogWindow(QMainWindow):
         self.show_library()
 
 
+def _create_catalog_window(db, theme, user_id):
+    window = CatalogWindow(theme, lambda: load_gemini_key(db))
+    window.user_id = user_id
+    window.register_screen("Настройки", SettingsPage(db))
+    categories = CategoryRepository(db)
+    books = BookRepository(db)
+    window.set_categories(categories.list())
+    window.set_books(books.list())
+
+    def add_category(title):
+        try:
+            categories.add(title)
+        except ValueError as error:
+            window.statusBar().showMessage(str(error), 5000)
+            return
+        except sqlite3.IntegrityError as error:
+            if error.sqlite_errorname != "SQLITE_CONSTRAINT_UNIQUE":
+                raise
+            window.statusBar().showMessage(
+                "Категория с таким названием уже есть", 5000
+            )
+            return
+        window.set_categories(categories.list())
+
+    def add_book(title, author, _path, category_title, cover_data):
+        try:
+            books.add(title, author, category_title=category_title, cover_data=cover_data)
+        except ValueError as error:
+            window.show_add_error(str(error))
+            return
+        except sqlite3.IntegrityError as error:
+            if error.sqlite_errorname != "SQLITE_CONSTRAINT_UNIQUE":
+                raise
+            window.statusBar().showMessage(
+                "Книга с таким названием и автором уже есть", 5000
+            )
+            return
+        window.set_categories(categories.list())
+        window.book_saved(books.list())
+
+    def refresh_books():
+        window.set_books(books.list())
+
+    def confirm_delete(title, message):
+        buttons = QMessageBox.StandardButton
+        return QMessageBox.question(window, title, message, buttons.Yes | buttons.No, buttons.No) == buttons.Yes
+
+    def delete_book(book_id):
+        if not confirm_delete("Удалить книгу?", "Книга будет удалена из библиотеки и хранилища."):
+            return
+        try:
+            books.delete(book_id)
+        except sqlite3.Error:
+            window.statusBar().showMessage("Не удалось удалить книгу.", 5000)
+            return
+        refresh_books()
+
+    def delete_category(category_id):
+        if not confirm_delete("Удалить категорию?", "Книги из этой категории останутся в библиотеке."):
+            return
+        try:
+            categories.delete(category_id)
+        except sqlite3.Error:
+            window.statusBar().showMessage("Не удалось удалить категорию.", 5000)
+            return
+        window.set_categories(categories.list())
+        refresh_books()
+
+    def move_book(book_id, category_id):
+        try:
+            books.set_category(book_id, category_id)
+        except sqlite3.Error:
+            window.statusBar().showMessage("Не удалось изменить категорию книги.", 5000)
+            return
+        refresh_books()
+
+    window.add_category_requested.connect(add_category)
+    window.add_book_requested.connect(add_book)
+    window.delete_book_requested.connect(delete_book)
+    window.delete_category_requested.connect(delete_category)
+    window.move_book_requested.connect(move_book, Qt.ConnectionType.QueuedConnection)
+    return window
+
+
 def main():
     app = QApplication(sys.argv)
     settings = load_settings()
@@ -171,86 +257,23 @@ def main():
     db = connection.connect()
     try:
         connection.init_db(db)
-        window = CatalogWindow(theme, lambda: load_gemini_key(db))
-        window.register_screen("Настройки", SettingsPage(db))
-        categories = CategoryRepository(db)
-        books = BookRepository(db)
-        window.set_categories(categories.list())
-        window.set_books(books.list())
+        auth = AuthWindow(UserRepository(db))
+        catalog = None
 
-        def add_category(title):
-            try:
-                categories.add(title)
-            except ValueError as error:
-                window.statusBar().showMessage(str(error), 5000)
+        def open_catalog(user_id):
+            nonlocal catalog
+            if catalog is not None:
                 return
-            except sqlite3.IntegrityError as error:
-                if error.sqlite_errorname != "SQLITE_CONSTRAINT_UNIQUE":
-                    raise
-                window.statusBar().showMessage(
-                    "Категория с таким названием уже есть", 5000
-                )
-                return
-            window.set_categories(categories.list())
+            catalog = _create_catalog_window(db, theme, user_id)
+            catalog.setGeometry(auth.geometry())
+            if auth.isMaximized():
+                catalog.showMaximized()
+            else:
+                catalog.show()
+            auth.close()
 
-        def add_book(title, author, _path, category_title, cover_data):
-            try:
-                books.add(title, author, category_title=category_title, cover_data=cover_data)
-            except ValueError as error:
-                window.show_add_error(str(error))
-                return
-            except sqlite3.IntegrityError as error:
-                if error.sqlite_errorname != "SQLITE_CONSTRAINT_UNIQUE":
-                    raise
-                window.statusBar().showMessage(
-                    "Книга с таким названием и автором уже есть", 5000
-                )
-                return
-            window.set_categories(categories.list())
-            window.book_saved(books.list())
-
-        def refresh_books():
-            window.set_books(books.list())
-
-        def confirm_delete(title, message):
-            buttons = QMessageBox.StandardButton
-            return QMessageBox.question(window, title, message, buttons.Yes | buttons.No, buttons.No) == buttons.Yes
-
-        def delete_book(book_id):
-            if not confirm_delete("Удалить книгу?", "Книга будет удалена из библиотеки и хранилища."):
-                return
-            try:
-                books.delete(book_id)
-            except sqlite3.Error:
-                window.statusBar().showMessage("Не удалось удалить книгу.", 5000)
-                return
-            refresh_books()
-
-        def delete_category(category_id):
-            if not confirm_delete("Удалить категорию?", "Книги из этой категории останутся в библиотеке."):
-                return
-            try:
-                categories.delete(category_id)
-            except sqlite3.Error:
-                window.statusBar().showMessage("Не удалось удалить категорию.", 5000)
-                return
-            window.set_categories(categories.list())
-            refresh_books()
-
-        def move_book(book_id, category_id):
-            try:
-                books.set_category(book_id, category_id)
-            except sqlite3.Error:
-                window.statusBar().showMessage("Не удалось изменить категорию книги.", 5000)
-                return
-            refresh_books()
-
-        window.add_category_requested.connect(add_category)
-        window.add_book_requested.connect(add_book)
-        window.delete_book_requested.connect(delete_book)
-        window.delete_category_requested.connect(delete_category)
-        window.move_book_requested.connect(move_book, Qt.ConnectionType.QueuedConnection)
-        window.show()
+        auth.authenticated.connect(open_catalog)
+        auth.show()
         return app.exec()
     finally:
         db.close()
