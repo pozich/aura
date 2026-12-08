@@ -16,3 +16,10 @@ CREATE TABLE IF NOT EXISTS api_credentials (
   service TEXT PRIMARY KEY,
   encrypted_key BLOB NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL
+);

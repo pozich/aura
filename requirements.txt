@@ -3,6 +3,7 @@ PySide6
 ebooklib
 beautifulsoup4
 cryptography
+argon2-cffi
 pypdf
 pypdfium2
 pillow
