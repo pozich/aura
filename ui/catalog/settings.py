@@ -1,5 +1,6 @@
 import sqlite3
 
+from argon2.exceptions import Argon2Error, InvalidHashError
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Qt, Signal, Slot
 from PySide6.QtWidgets import QApplication, QFormLayout, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
@@ -126,7 +127,83 @@ class SettingsPage(QWidget):
             self.saved_name = profile.name
             self.name_input.setText(profile.name)
             self.email_input.setText(profile.email)
+        layout.addWidget(self._build_password_controls(), alignment=Qt.AlignmentFlag.AlignLeft)
         return section
+
+    def _build_password_controls(self):
+        controls = QWidget()
+        layout = QVBoxLayout(controls)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.change_password_button = button("Сменить пароль", self._show_password_form)
+        self.change_password_button.setFixedHeight(42)
+        layout.addWidget(self.change_password_button, alignment=Qt.AlignmentFlag.AlignLeft)
+
+        self.password_form = QWidget()
+        form = QFormLayout(self.password_form)
+        form.setContentsMargins(0, 0, 0, 0)
+        self.current_password_input = QLineEdit(echoMode=QLineEdit.EchoMode.Password)
+        self.new_password_input = QLineEdit(echoMode=QLineEdit.EchoMode.Password)
+        self.confirm_password_input = QLineEdit(echoMode=QLineEdit.EchoMode.Password)
+        for caption, field in (
+            ("Текущий пароль", self.current_password_input),
+            ("Новый пароль", self.new_password_input),
+            ("Повторите новый пароль", self.confirm_password_input),
+        ):
+            field.setAccessibleName(caption)
+            field.setFixedHeight(42)
+            form.addRow(label(caption, muted=True), field)
+
+        self.save_password_button = button("Сохранить пароль", self._save_password)
+        cancel = button("Отмена", self._hide_password_form)
+        actions = QHBoxLayout()
+        actions.addWidget(self.save_password_button)
+        actions.addWidget(cancel)
+        actions.addStretch()
+        form.addRow(actions)
+        self.confirm_password_input.returnPressed.connect(self._save_password)
+        layout.addWidget(self.password_form)
+        self.password_form.hide()
+        self.password_status = label("", size=14, muted=True)
+        self.password_status.setWordWrap(True)
+        self.password_status.hide()
+        layout.addWidget(self.password_status)
+        return controls
+
+    def _show_password_form(self):
+        self.password_status.hide()
+        self.change_password_button.hide()
+        self.password_form.show()
+        self.current_password_input.setFocus()
+
+    def _hide_password_form(self):
+        self.current_password_input.clear()
+        self.new_password_input.clear()
+        self.confirm_password_input.clear()
+        self.password_status.hide()
+        self.password_form.hide()
+        self.change_password_button.show()
+        self.change_password_button.setFocus()
+
+    def _save_password(self):
+        current = self.current_password_input.text()
+        new = self.new_password_input.text()
+        if new != self.confirm_password_input.text():
+            self.password_status.setText("Новые пароли не совпадают.")
+        else:
+            try:
+                changed = self.users.change_password(self.user_id, current, new)
+            except (sqlite3.Error, Argon2Error, InvalidHashError):
+                self.password_status.setText("Не удалось сменить пароль.")
+            except ValueError as error:
+                self.password_status.setText(str(error))
+            else:
+                if changed:
+                    self._hide_password_form()
+                    self.password_status.setText("Пароль изменён.")
+                else:
+                    self.password_status.setText("Проверьте текущий пароль и повторите попытку.")
+                    self.current_password_input.setFocus()
+        self.password_status.show()
 
     def _edit_or_save_profile_name(self):
         if self.name_input.isReadOnly():
