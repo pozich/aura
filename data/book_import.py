@@ -19,6 +19,7 @@ from pypdf.errors import PdfReadError
 
 
 EXCERPT_LIMIT = 6000
+BOOK_FILTER = "Книги (*.epub *.pdf *.fb2 *.fb2.zip)"
 XLINK = "{http://www.w3.org/1999/xlink}"
 FB2_SECTION_START = re.compile(r"^(?:часть|глава|книга|part|chapter|book)\s", re.IGNORECASE)
 FB2_FRONT_MATTER = re.compile(r"^(?:предисловие|вступление|пролог|foreword|preface|introduction)\b", re.IGNORECASE)
@@ -266,21 +267,70 @@ def _pdf_cover(path):
     try:
         if not len(document):
             return None
-        page = document[0]
-        try:
-            bitmap = page.render(scale=520 / max(page.get_width(), page.get_height(), 1))
-            try:
-                output = BytesIO()
-                bitmap.to_pil().convert("RGB").save(output, format="JPEG", quality=85)
-                return output.getvalue()
-            finally:
-                bitmap.close()
-        finally:
-            page.close()
+        return render_pdf_page(document, 0, 520)
     except pdfium.PdfiumError:
         return None
     finally:
         document.close()
+
+
+def render_pdf_page(document, index, size):
+    page = document[index]
+    try:
+        bitmap = page.render(scale=size / max(page.get_width(), page.get_height(), 1))
+        try:
+            output = BytesIO()
+            bitmap.to_pil().convert("RGB").save(output, format="JPEG", quality=90)
+            return output.getvalue()
+        finally:
+            bitmap.close()
+    finally:
+        page.close()
+
+
+def _fb2_reader_parts(element):
+    paragraphs = []
+    heading = read_text(element, "title")
+    if heading:
+        paragraphs.append(heading)
+    for child in element:
+        tag = child.tag.rsplit("}", 1)[-1]
+        if tag == "section":
+            if paragraphs:
+                yield "\n\n".join(paragraphs)
+                paragraphs.clear()
+            yield from _fb2_reader_parts(child)
+        elif tag in {"p", "subtitle"}:
+            paragraph = "".join(child.itertext()).strip()
+            if paragraph:
+                paragraphs.append(paragraph)
+    if paragraphs:
+        yield "\n\n".join(paragraphs)
+
+
+def read_book_parts(path):
+    path = Path(path)
+    if path.suffix.lower() == ".epub":
+        book = _open_epub(path)
+        parts = []
+        for item_id, _ in book.spine:
+            item = book.get_item_with_id(item_id)
+            if item is None or item.media_type not in {"application/xhtml+xml", "text/html"}:
+                continue
+            page = BeautifulSoup(item.get_content(), "html.parser")
+            for tag in page(["script", "style", "nav"]):
+                tag.decompose()
+            for block in page.select("p, h1, h2, h3, h4, h5, h6, li, br, div"):
+                block.insert_after("\n\n")
+            body = (page.body or page).get_text().strip()
+            if body:
+                parts.append(re.sub(r"\n(?:[ \t]*\n){2,}", "\n\n", body))
+        return parts
+    if path.name.lower().endswith((".fb2", ".fb2.zip")):
+        root = read_fb2_root(path)
+        _fb2_metadata(root)
+        return [part for body in root.findall("{*}body") for part in _fb2_reader_parts(body)]
+    raise ValueError("Выберите файл EPUB, PDF, FB2 или FB2.ZIP.")
 
 
 def read_book_preview(path):

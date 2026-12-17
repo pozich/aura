@@ -9,14 +9,13 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
-from data.book_import import read_book_preview
+from data.book_import import BOOK_FILTER, read_book_preview
 from data.gemini_genre import suggest_book_details
 from data.litres_cover import MAX_COVER_BYTES, find_litres_cover
 
 from .widgets import button, card_cover, cover_pixmap, label
 
 
-BOOK_FILTER = "Книги (*.epub *.pdf *.fb2 *.fb2.zip)"
 
 
 class DetailsSignals(QObject):
