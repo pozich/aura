@@ -1,10 +1,12 @@
 import sqlite3
 import sys
+from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QInputDialog,
@@ -17,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from data.app_settings import load_settings
+from data.book_import import BOOK_FILTER
 from data.gemini_settings import load_gemini_key
 from db import connection
 from db.catalog_ownership import claim_unassigned_catalog, has_unassigned_catalog
@@ -25,6 +28,7 @@ from db.CRUD.categories import CategoryRepository
 from db.CRUD.users import UserRepository
 from ui.auth import AuthWindow
 from ui.catalog.library import LibraryPage
+from ui.catalog.reader import READ_ERRORS, BookReader
 from ui.catalog.settings import SettingsPage
 from ui.catalog.storage import StoragePage
 from ui.catalog.widgets import button
@@ -193,9 +197,10 @@ def _create_catalog_window(db, theme, users, user_id):
             return
         window.set_categories(categories.list())
 
-    def add_book(title, author, _path, category_title, cover_data):
+    def add_book(title, author, path, category_title, cover_data):
         try:
-            books.add(title, author, category_title=category_title, cover_data=cover_data)
+            file_path = str(Path(path).absolute()) if path else None
+            books.add(title, author, category_title=category_title, cover_data=cover_data, file_path=file_path)
         except ValueError as error:
             window.show_add_error(str(error))
             return
@@ -211,6 +216,34 @@ def _create_catalog_window(db, theme, users, user_id):
 
     def refresh_books():
         window.set_books(books.list())
+
+    def read_book(book):
+        path = Path(book.file_path) if book.file_path else None
+        needs_file = path is None or not path.is_file()
+        if needs_file:
+            selected, _ = QFileDialog.getOpenFileName(
+                window, "Укажите файл книги" if path is None else "Файл книги не найден. Укажите новый путь",
+                "", BOOK_FILTER,
+            )
+            if not selected:
+                return
+            path = Path(selected).absolute()
+
+        reader = BookReader(window, book.title)
+        try:
+            reader.load(path)
+            if needs_file:
+                if not books.set_file_path(book.id, str(path)):
+                    window.statusBar().showMessage("Книга больше не доступна.", 5000)
+                    return
+                book.file_path = str(path)
+            reader.exec()
+        except READ_ERRORS:
+            QMessageBox.warning(window, "Чтение книги", "Не удалось прочитать файл книги.")
+        except sqlite3.Error:
+            window.statusBar().showMessage("Не удалось сохранить путь к книге.", 5000)
+        finally:
+            reader.release()
 
     def confirm_delete(title, message):
         buttons = QMessageBox.StandardButton
@@ -249,6 +282,7 @@ def _create_catalog_window(db, theme, users, user_id):
 
     window.add_category_requested.connect(add_category)
     window.add_book_requested.connect(add_book)
+    window.library.read_requested.connect(read_book)
     window.delete_book_requested.connect(delete_book)
     window.delete_category_requested.connect(delete_category)
     window.move_book_requested.connect(move_book, Qt.ConnectionType.QueuedConnection)

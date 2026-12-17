@@ -9,7 +9,7 @@ class BookRepository:
         self.db = db
         self.user_id = user_id
 
-    def add(self, title, author, *, category_title=None, cover_data=None):
+    def add(self, title, author, *, category_title=None, cover_data=None, file_path=None):
         title = required_text(title, "Название")
         author = required_text(author, "Автор")
 
@@ -26,8 +26,9 @@ class BookRepository:
                     (self.user_id, category_title),
                 ).fetchone()[0]
             cursor = self.db.execute(
-                "INSERT INTO books(user_id, title, author, category_id, cover_data) VALUES (?, ?, ?, ?, ?)",
-                (self.user_id, title, author, category_id, cover_data),
+                """INSERT INTO books(user_id, title, author, category_id, cover_data, file_path)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (self.user_id, title, author, category_id, cover_data, file_path),
             )
         return cursor.lastrowid
 
@@ -51,7 +52,7 @@ class BookRepository:
 
     def list(self):
         rows = self.db.execute("""
-                               SELECT b.id, b.title, b.author, c.title AS category_title, b.cover_data
+                               SELECT b.id, b.title, b.author, c.title AS category_title, b.cover_data, b.file_path
                                FROM books AS b LEFT JOIN categories AS c
                                  ON c.id = b.category_id AND c.user_id = b.user_id
                                WHERE b.user_id = ?
@@ -63,7 +64,7 @@ class BookRepository:
         pattern = f"%{query.strip()}%"
         rows = self.db.execute(
             """
-                               SELECT b.id, b.title, b.author, c.title AS category_title, b.cover_data
+                               SELECT b.id, b.title, b.author, c.title AS category_title, b.cover_data, b.file_path
                                FROM books AS b LEFT JOIN categories AS c
                                  ON c.id = b.category_id AND c.user_id = b.user_id
                                WHERE b.user_id = ? AND b.title LIKE ? ORDER BY b.title, b.id
@@ -71,6 +72,14 @@ class BookRepository:
             (self.user_id, pattern),
         ).fetchall()
         return [Book(**row) for row in rows]
+
+    def set_file_path(self, book_id, file_path):
+        with self.db:
+            cursor = self.db.execute(
+                "UPDATE books SET file_path = ? WHERE id = ? AND user_id = ?",
+                (file_path, book_id, self.user_id),
+            )
+        return cursor.rowcount == 1
 
     def set_category(self, book_id, category_id):
         with self.db:

@@ -31,7 +31,9 @@ def test_catalog_operations_stay_in_the_current_account():
 
         first_category = first_categories.add("Фантастика")
         second_category = second_categories.add("Фантастика")
-        first_book = first_books.add("Дюна", "Фрэнк Герберт", category_title="Фантастика")
+        first_book = first_books.add(
+            "Дюна", "Фрэнк Герберт", category_title="Фантастика", file_path="/books/dune.epub"
+        )
         second_book = second_books.add("Солярис", "Станислав Лем", category_title="Фантастика")
 
         assert [book.id for book in first_books.list()] == [first_book]
@@ -40,6 +42,10 @@ def test_catalog_operations_stay_in_the_current_account():
         assert [category.id for category in second_categories.search("Фантастика")] == [second_category]
         assert not second_books.update(first_book, "Other title", "Other author")
         assert not second_books.delete(first_book)
+        assert not second_books.set_file_path(first_book, "/other/dune.epub")
+        assert first_books.search("Дюна")[0].file_path == "/books/dune.epub"
+        assert first_books.set_file_path(first_book, "/moved/dune.epub")
+        assert first_books.list()[0].file_path == "/moved/dune.epub"
         assert not second_books.set_category(first_book, second_category)
         assert not second_books.set_category(second_book, first_category)
         assert not second_categories.update(first_category, "Other category")
@@ -93,6 +99,7 @@ def test_legacy_catalog_is_preserved_until_claimed(has_cover_column):
         assert second_books.list() == second_categories.list() == []
         old_book, = first_books.list()
         assert old_book.id == 11
+        assert old_book.file_path is None
         assert old_book.category_title == "Роман"
         assert old_book.cover_data == (b"cover" if has_cover_column else None)
         assert tuple(db.execute("SELECT description, category_id FROM books").fetchone()) == ("Аннотация", duplicate)

@@ -8,6 +8,7 @@ class Book:
     author: str
     category_title: str | None = None
     cover_data: bytes | None = None
+    file_path: str | None = None
 
 
 @dataclass

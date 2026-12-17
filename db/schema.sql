@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS books (
   author TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   cover_data BLOB,
+  file_path TEXT,
   category_id INTEGER REFERENCES categories (id) ON DELETE SET NULL,
   user_id INTEGER REFERENCES users (id),
   FOREIGN KEY (category_id, user_id) REFERENCES categories (id, user_id)

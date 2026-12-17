@@ -34,6 +34,7 @@ def short_author(author):
 
 class LibraryPage(QWidget):
     open_storage = Signal()
+    read_requested = Signal(object)
     add_category_requested = Signal()
     delete_category_requested = Signal(int)
 
@@ -111,12 +112,13 @@ class LibraryPage(QWidget):
         self.author.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.previous_book = button("‹", lambda: self._step(-1))
         self.next_book = button("›", lambda: self._step(1))
+        self.read_book = button("Читать", self._read_selected)
         for widget in (
             self.search, self.sort, self.categories, self.all_books,
             self.categories_hint, self.category_list, self.add_category,
             self.right_title, self.recommendations_hint, self.add_link,
             self.recommendations_list, self.empty_title, self.empty_caption,
-            self.details, self.author, self.previous_book, self.next_book,
+            self.details, self.author, self.previous_book, self.next_book, self.read_book,
         ):
             widget.setParent(self)
         self._refresh()
@@ -198,6 +200,10 @@ class LibraryPage(QWidget):
         self.selected = max(0, min(self.selected + direction, len(self.books) - 1))
         self._refresh()
 
+    def _read_selected(self):
+        if self.books:
+            self.read_requested.emit(self.books[self.selected])
+
     def _refresh(self):
         has_books = bool(self.books)
         has_catalog = bool(self.catalog)
@@ -225,6 +231,7 @@ class LibraryPage(QWidget):
         self.categories_hint.setVisible(not has_catalog and not has_categories)
         self.category_list.setVisible(has_categories)
         self.details.setVisible(has_books)
+        self.read_book.setVisible(has_books)
         self.author.setVisible(has_books)
         self.previous_book.setVisible(self.selected > 0)
         self.next_book.setVisible(self.selected + 1 < len(self.books))
@@ -276,6 +283,7 @@ class LibraryPage(QWidget):
         self.details.setGeometry(mid - 280, 532, 560, 42)
         self.previous_book.setGeometry(mid - 344, 520, 44, 42)
         self.next_book.setGeometry(mid + 300, 520, 44, 42)
+        self.read_book.setGeometry(mid - 84, 586, 168, 42)
 
     def paintEvent(self, event):
         painter = QPainter(self)

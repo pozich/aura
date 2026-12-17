@@ -37,10 +37,13 @@ def init_db(db):
             db.execute("INSERT INTO categories(id, title) SELECT id, title FROM legacy_categories")
         if old_books:
             cover = "cover_data" if "cover_data" in book_columns else "NULL"
+            file_path = "file_path" if "file_path" in book_columns else "NULL"
             db.execute(f"""
-                INSERT INTO books(id, title, author, description, category_id, cover_data)
-                SELECT id, title, author, description, category_id, {cover} FROM legacy_books
+                INSERT INTO books(id, title, author, description, category_id, cover_data, file_path)
+                SELECT id, title, author, description, category_id, {cover}, {file_path} FROM legacy_books
                 """)
             db.execute("DROP TABLE legacy_books")
         if old_categories:
             db.execute("DROP TABLE legacy_categories")
+        if book_columns and not old_books and "file_path" not in book_columns:
+            db.execute("ALTER TABLE books ADD COLUMN file_path TEXT")
