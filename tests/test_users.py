@@ -63,3 +63,25 @@ def test_profile_rename_persists_and_only_changes_selected_account(tmp_path):
         assert profile.email == "first@example.com"
         assert profile.name == "New name"
         assert users.get_profile(second_id).name == "Second"
+
+
+def test_password_change_requires_current_password_and_persists(tmp_path):
+    db_path = tmp_path / "aura.db"
+    with closing(sqlite3.connect(db_path)) as db:
+        init_db(db)
+        users = UserRepository(db)
+        user_id = users.register("first@example.com", "First", "old password")
+        second_id = users.register("second@example.com", "Second", "old password")
+        assert not users.change_password(user_id, "wrong password", " new password ")
+        assert users.authenticate("first@example.com", "old password") == user_id
+        with pytest.raises(ValueError, match="новый пароль"):
+            users.change_password(user_id, "old password", " ")
+        assert users.change_password(user_id, "old password", " new password ")
+        assert not users.change_password(user_id, "old password", "different password")
+
+    with closing(sqlite3.connect(db_path)) as db:
+        users = UserRepository(db)
+        assert users.authenticate("first@example.com", "old password") is None
+        assert users.authenticate("first@example.com", "new password") is None
+        assert users.authenticate("first@example.com", " new password ") == user_id
+        assert users.authenticate("second@example.com", "old password") == second_id

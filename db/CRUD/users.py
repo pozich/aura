@@ -59,6 +59,28 @@ class UserRepository:
             cursor = self.db.execute("UPDATE users SET name = ? WHERE id = ?", (name, user_id))
         return name if cursor.rowcount else None
 
+    def change_password(self, user_id, current_password, new_password):
+        if not new_password.strip():
+            raise ValueError("Введите новый пароль.")
+        row = self.db.execute(
+            "SELECT password_hash FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        if row is None:
+            return False
+        current_hash = row[0]
+        try:
+            self.password_hasher.verify(current_hash, current_password)
+        except VerifyMismatchError:
+            return False
+
+        new_hash = self.password_hasher.hash(new_password)
+        with self.db:
+            cursor = self.db.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?",
+                (new_hash, user_id, current_hash),
+            )
+        return cursor.rowcount == 1
+
     @staticmethod
     def _normalize_email(email):
         return email.strip().lower()
