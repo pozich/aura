@@ -230,18 +230,28 @@ def _create_catalog_window(db, theme, users, user_id):
             path = Path(selected).absolute()
 
         reader = BookReader(window, book.title)
+
+        def save_position(position):
+            try:
+                if books.save_reading_position(book.id, position):
+                    return
+            except sqlite3.Error:
+                pass
+            QMessageBox.warning(reader, "Чтение книги", "Не удалось сохранить позицию чтения.")
+
         try:
-            reader.load(path)
+            reader.load(path, position=books.reading_position(book.id))
             if needs_file:
                 if not books.set_file_path(book.id, str(path)):
                     window.statusBar().showMessage("Книга больше не доступна.", 5000)
                     return
                 book.file_path = str(path)
+            reader.position_changed.connect(save_position)
             reader.exec()
         except READ_ERRORS:
             QMessageBox.warning(window, "Чтение книги", "Не удалось прочитать файл книги.")
         except sqlite3.Error:
-            window.statusBar().showMessage("Не удалось сохранить путь к книге.", 5000)
+            window.statusBar().showMessage("Не удалось загрузить данные книги или сохранить путь.", 5000)
         finally:
             reader.release()
 

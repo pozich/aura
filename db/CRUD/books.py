@@ -81,6 +81,29 @@ class BookRepository:
             )
         return cursor.rowcount == 1
 
+    def reading_position(self, book_id):
+        row = self.db.execute(
+            """
+            SELECT progress.position FROM reading_progress AS progress
+            JOIN books ON books.id = progress.book_id
+            WHERE books.id = ? AND books.user_id = ?
+            """,
+            (book_id, self.user_id),
+        ).fetchone()
+        return row[0] if row is not None else 0
+
+    def save_reading_position(self, book_id, position):
+        with self.db:
+            cursor = self.db.execute(
+                """
+                INSERT INTO reading_progress(book_id, position)
+                SELECT id, ? FROM books WHERE id = ? AND user_id = ?
+                ON CONFLICT(book_id) DO UPDATE SET position = excluded.position
+                """,
+                (position, book_id, self.user_id),
+            )
+        return cursor.rowcount == 1
+
     def set_category(self, book_id, category_id):
         with self.db:
             cursor = self.db.execute(

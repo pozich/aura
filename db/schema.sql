@@ -31,3 +31,8 @@ CREATE TABLE IF NOT EXISTS books (
 );
 
 CREATE INDEX IF NOT EXISTS books_by_owner ON books (user_id);
+
+CREATE TABLE IF NOT EXISTS reading_progress (
+  book_id INTEGER PRIMARY KEY REFERENCES books (id) ON DELETE CASCADE,
+  position INTEGER NOT NULL CHECK (position >= 0)
+);

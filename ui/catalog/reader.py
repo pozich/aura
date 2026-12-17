@@ -1,7 +1,7 @@
 from xml.etree.ElementTree import ParseError
 
 import pypdfium2
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QMessageBox, QScrollArea, QTextBrowser, QVBoxLayout
 
@@ -14,6 +14,8 @@ READ_ERRORS = (OSError, ParseError, ValueError, pypdfium2.PdfiumError)
 
 
 class BookReader(QDialog):
+    position_changed = Signal(int)
+
     def __init__(self, parent, title):
         super().__init__(parent)
         self.setWindowTitle(title)
@@ -38,7 +40,7 @@ class BookReader(QDialog):
         layout.addWidget(self.pages, 1)
         layout.addLayout(navigation)
 
-    def load(self, path):
+    def load(self, path, *, position=0):
         if path.suffix.lower() == ".pdf":
             self.document = pypdfium2.PdfDocument(path)
             self.count = len(self.document)
@@ -49,7 +51,7 @@ class BookReader(QDialog):
             raise ValueError("В файле не найдено содержимое для чтения.")
         self.text.setVisible(self.document is None)
         self.pages.setVisible(self.document is not None)
-        self._show_part(0)
+        self._show_part(min(max(0, position), self.count - 1))
 
     def release(self):
         if self.document is not None:
@@ -65,6 +67,8 @@ class BookReader(QDialog):
             self._show_part(index)
         except READ_ERRORS:
             QMessageBox.warning(self, "Чтение книги", "Не удалось открыть эту страницу.")
+        else:
+            self.position_changed.emit(self.index)
 
     def _show_part(self, index):
         if self.document is not None:
