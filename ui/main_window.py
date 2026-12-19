@@ -25,9 +25,11 @@ from db import connection
 from db.catalog_ownership import claim_unassigned_catalog, has_unassigned_catalog
 from db.CRUD.books import BookRepository
 from db.CRUD.categories import CategoryRepository
+from db.CRUD.notebooks import NotebookRepository
 from db.CRUD.users import UserRepository
 from ui.auth import AuthWindow
 from ui.catalog.library import LibraryPage
+from ui.catalog.notebooks import NotebooksPage
 from ui.catalog.reader import READ_ERRORS, BookReader
 from ui.catalog.settings import SettingsPage
 from ui.catalog.storage import StoragePage
@@ -78,6 +80,7 @@ class CatalogWindow(QMainWindow):
         for title in (
             "Библиотека",
             "Хранилище",
+            "Блокноты",
             "Чат",
             "Экспертная оценка",
             "Статистика",
@@ -177,6 +180,7 @@ def _create_catalog_window(db, theme, users, user_id):
     settings_page = SettingsPage(db, users, user_id)
     settings_page.sign_out_requested.connect(window.sign_out_requested.emit)
     window.register_screen("Настройки", settings_page)
+    window.register_screen("Блокноты", NotebooksPage(NotebookRepository(db, user_id)))
     categories = CategoryRepository(db, user_id)
     books = BookRepository(db, user_id)
     window.set_categories(categories.list())
