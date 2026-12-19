@@ -18,6 +18,13 @@ class Category:
 
 
 @dataclass
+class Notebook:
+    id: int
+    title: str
+    body: str
+
+
+@dataclass
 class UserProfile:
     id: int
     email: str

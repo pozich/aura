@@ -36,3 +36,12 @@ CREATE TABLE IF NOT EXISTS reading_progress (
   book_id INTEGER PRIMARY KEY REFERENCES books (id) ON DELETE CASCADE,
   position INTEGER NOT NULL CHECK (position >= 0)
 );
+
+CREATE TABLE IF NOT EXISTS notebooks (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  title TEXT NOT NULL CHECK (length (trim(title)) > 0),
+  body TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS notebooks_by_owner ON notebooks (user_id, id);
