@@ -13,9 +13,8 @@ from data.book_import import BOOK_FILTER, read_book_preview
 from data.gemini_genre import suggest_book_details
 from data.litres_cover import MAX_COVER_BYTES, find_litres_cover
 
+from .open_library import OpenLibraryDialog
 from .widgets import button, card_cover, cover_pixmap, label
-
-
 
 
 class DetailsSignals(QObject):
@@ -99,7 +98,13 @@ class AddBookDialog(QDialog):
         layout.setContentsMargins(28, 24, 28, 25)
         layout.setSpacing(16)
         layout.addWidget(label("Добавить", size=24, bold=True))
-        layout.addWidget(label("Книга", muted=True))
+        catalog_row = QHBoxLayout()
+        catalog_row.addWidget(label("Книга", muted=True))
+        catalog_row.addStretch()
+        self.catalog_search = button("Найти в Open Library…", self._search_open_library)
+        self.catalog_search.setAutoDefault(False)
+        catalog_row.addWidget(self.catalog_search)
+        layout.addLayout(catalog_row)
         metadata = QHBoxLayout()
         metadata.setSpacing(16)
         metadata.addWidget(self.cover_preview)
@@ -155,6 +160,20 @@ class AddBookDialog(QDialog):
             task.signals.finished.connect(self._use_litres_cover)
             QThreadPool.globalInstance().start(task)
         self._request_details(preview)
+
+    def _search_open_library(self):
+        dialog = OpenLibraryDialog(self, self.title_input.text())
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            book = dialog.selected_book
+            self.edited_fields.update(("title", "author"))
+            self.title_input.setText(book.title)
+            self.author_input.setText(book.author)
+            if not book.author:
+                self.status.setText("В Open Library автор не указан. Заполните поле «Автор».")
+                self.author_input.setFocus()
+            else:
+                self.status.clear()
+        dialog.deleteLater()
 
     def set_categories(self, categories):
         current = self.category_input.currentText()
