@@ -28,6 +28,7 @@ from db.CRUD.categories import CategoryRepository
 from db.CRUD.notebooks import NotebookRepository
 from db.CRUD.users import UserRepository
 from ui.auth import AuthWindow
+from ui.catalog.comparison import ComparisonPage
 from ui.catalog.library import LibraryPage
 from ui.catalog.notebooks import NotebooksPage
 from ui.catalog.reader import READ_ERRORS, BookReader
@@ -91,6 +92,8 @@ class CatalogWindow(QMainWindow):
         nav.addStretch()
         self.register_screen("Библиотека", self.library)
         self.register_screen("Хранилище", self.storage)
+        self.comparison = ComparisonPage()
+        self.register_screen("Экспертная оценка", self.comparison)
         bar.setFixedHeight(62)
 
         footer = QHBoxLayout()
@@ -151,6 +154,7 @@ class CatalogWindow(QMainWindow):
         books = list(books)
         self.library.set_books(books)
         self.storage.set_books(books)
+        self.comparison.set_books(books)
 
     def show_add_error(self, message):
         self.storage.show_add_error(message)
