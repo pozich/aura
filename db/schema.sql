@@ -60,3 +60,23 @@ CREATE TABLE IF NOT EXISTS book_analysis (
   book_id INTEGER PRIMARY KEY REFERENCES books (id) ON DELETE CASCADE,
   profile TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS reading_sessions (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  book_id INTEGER REFERENCES books (id) ON DELETE SET NULL,
+  book_title TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  seconds INTEGER NOT NULL CHECK (seconds >= 0),
+  sections INTEGER NOT NULL CHECK (sections > 0)
+);
+
+CREATE INDEX IF NOT EXISTS reading_sessions_by_owner ON reading_sessions (user_id, started_at);
+
+CREATE TABLE IF NOT EXISTS password_resets (
+  user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  digest TEXT NOT NULL,
+  issued_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  attempts_left INTEGER NOT NULL CHECK (attempts_left >= 0)
+);

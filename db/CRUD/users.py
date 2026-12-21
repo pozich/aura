@@ -1,3 +1,8 @@
+from hashlib import sha256
+from hmac import compare_digest
+from secrets import token_urlsafe
+from time import time
+
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
@@ -79,7 +84,58 @@ class UserRepository:
                 "UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?",
                 (new_hash, user_id, current_hash),
             )
+            if cursor.rowcount:
+                self.db.execute("DELETE FROM password_resets WHERE user_id = ?", (user_id,))
         return cursor.rowcount == 1
+
+    def issue_password_reset(self, email, *, now=None):
+        now = int(time()) if now is None else now
+        code = token_urlsafe(18)
+        email = self._normalize_email(email)
+        with self.db:
+            statement = self.db.execute(
+                """
+                INSERT INTO password_resets(user_id, digest, issued_at, expires_at, attempts_left)
+                SELECT id, ?, ?, ?, 5 FROM users WHERE email = ?
+                ON CONFLICT(user_id) DO UPDATE SET
+                    digest = excluded.digest, issued_at = excluded.issued_at,
+                    expires_at = excluded.expires_at, attempts_left = excluded.attempts_left
+                WHERE password_resets.issued_at <= excluded.issued_at - 60
+                """,
+                (sha256(code.encode()).hexdigest(), now, now + 600, email),
+            )
+        return (email, code) if statement.rowcount else None
+
+    def reset_password(self, email, code, new_password, *, now=None):
+        if not new_password.strip():
+            raise ValueError("Введите новый пароль.")
+        now = int(time()) if now is None else now
+        digest = sha256(code.strip().encode()).hexdigest()
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            row = self.db.execute(
+                """
+                SELECT reset.user_id, reset.digest FROM password_resets AS reset
+                JOIN users ON users.id = reset.user_id
+                WHERE users.email = ? AND reset.expires_at > ? AND reset.attempts_left > 0
+                """,
+                (self._normalize_email(email), now),
+            ).fetchone()
+            if row is None:
+                return False
+            user_id, expected = row
+            if not compare_digest(digest, expected):
+                self.db.execute(
+                    "UPDATE password_resets SET attempts_left = attempts_left - 1 WHERE user_id = ?",
+                    (user_id,),
+                )
+                return False
+            self.db.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (self.password_hasher.hash(new_password), user_id),
+            )
+            self.db.execute("DELETE FROM password_resets WHERE user_id = ?", (user_id,))
+        return True
 
     @staticmethod
     def _normalize_email(email):
