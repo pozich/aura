@@ -79,6 +79,8 @@ class BookRepository:
                 "UPDATE books SET file_path = ? WHERE id = ? AND user_id = ?",
                 (file_path, book_id, self.user_id),
             )
+            if cursor.rowcount:
+                self.db.execute("DELETE FROM book_analysis WHERE book_id = ?", (book_id,))
         return cursor.rowcount == 1
 
     def reading_position(self, book_id):

@@ -55,3 +55,8 @@ CREATE TABLE IF NOT EXISTS expert_sessions (
 );
 
 CREATE INDEX IF NOT EXISTS expert_sessions_by_owner ON expert_sessions (user_id, id);
+
+CREATE TABLE IF NOT EXISTS book_analysis (
+  book_id INTEGER PRIMARY KEY REFERENCES books (id) ON DELETE CASCADE,
+  profile TEXT NOT NULL
+);
