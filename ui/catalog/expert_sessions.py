@@ -10,14 +10,17 @@ from PySide6.QtWidgets import (
 )
 
 from data.expert_evaluation import evaluate
+from data.reading_reports import expert_report
+from ui.mail import ReportDialog
 
 from .widgets import button, label
 
 
 class ExpertSessionsPage(QWidget):
-    def __init__(self, repository):
+    def __init__(self, repository, recipient=""):
         super().__init__()
         self.repository = repository
+        self.recipient = recipient
         self.session_id = None
         self.inputs = {}
         self.result = None
@@ -57,11 +60,13 @@ class ExpertSessionsPage(QWidget):
         self.status = label("", muted=True)
         self.status.setWordWrap(True)
         self.export = button("Экспорт CSV", self._export)
+        self.report = button("Отчёт и отправка", self._report)
         actions = QHBoxLayout()
         actions.addWidget(button("Подготовить таблицы", self._prepare))
         actions.addWidget(button("Сохранить сессию", self._save))
         actions.addWidget(button("Рассчитать", self._calculate))
         actions.addWidget(self.export)
+        actions.addWidget(self.report)
         actions.addStretch()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(38, 18, 38, 16)
@@ -240,6 +245,7 @@ class ExpertSessionsPage(QWidget):
         self.ranking.setRowCount(0)
         self.explanation.clear()
         self.export.setEnabled(False)
+        self.report.setEnabled(False)
 
     def _result_rows(self):
         criteria = list(self.result["weights"])
@@ -272,6 +278,7 @@ class ExpertSessionsPage(QWidget):
             *result["warnings"],
         ]))
         self.export.setEnabled(True)
+        self.report.setEnabled(True)
         self.tables.setCurrentWidget(self.ranking)
 
     def _export(self):
@@ -289,3 +296,10 @@ class ExpertSessionsPage(QWidget):
             self.status.setText(str(error))
             return
         self.status.setText("Рейтинг экспортирован.")
+
+    def _report(self):
+        if self.result is None:
+            return
+        dialog = ReportDialog(self, expert_report(self.title.text(), self.result), self.recipient)
+        dialog.exec()
+        dialog.deleteLater()

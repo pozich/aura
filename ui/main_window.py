@@ -1,6 +1,7 @@
 import sqlite3
 import sys
 from pathlib import Path
+from time import monotonic, time
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -29,6 +30,7 @@ from db.CRUD.books import BookRepository
 from db.CRUD.categories import CategoryRepository
 from db.CRUD.expert_sessions import ExpertSessionRepository
 from db.CRUD.notebooks import NotebookRepository
+from db.CRUD.reading_sessions import ReadingSessionRepository
 from db.CRUD.users import UserRepository
 from ui.auth import AuthWindow
 from ui.catalog.book_analysis import BookAnalysisPage
@@ -38,6 +40,7 @@ from ui.catalog.expert_sessions import ExpertSessionsPage
 from ui.catalog.library import LibraryPage
 from ui.catalog.notebooks import NotebooksPage
 from ui.catalog.reader import READ_ERRORS, BookReader
+from ui.catalog.reading_activity import ReadingHistoryPage, ReadingStatisticsPage
 from ui.catalog.settings import SettingsPage
 from ui.catalog.storage import StoragePage
 from ui.catalog.widgets import button
@@ -164,6 +167,9 @@ class CatalogWindow(QMainWindow):
         self.library.set_books(books)
         self.storage.set_books(books)
         self.comparison.set_books(books)
+        stats = self.screens.get("Статистика")
+        if stats is not None:
+            stats.set_books(books)
         ai = self.screens.get("ИИ")
         if ai is not None:
             for index in range(ai.count()):
@@ -197,13 +203,20 @@ def _create_catalog_window(db, theme, users, user_id):
     settings_page = SettingsPage(db, users, user_id)
     settings_page.sign_out_requested.connect(window.sign_out_requested.emit)
     window.register_screen("Настройки", settings_page)
-    window.evaluation.addTab(ExpertSessionsPage(ExpertSessionRepository(db, user_id)), "Экспертные сессии")
+    profile = users.get_profile(user_id)
+    recipient = profile.email if profile is not None else ""
+    window.evaluation.addTab(ExpertSessionsPage(ExpertSessionRepository(db, user_id), recipient), "Экспертные сессии")
     window.register_screen("Блокноты", NotebooksPage(NotebookRepository(db, user_id)))
     profiles = BookAnalysisRepository(db, user_id)
     ai = QTabWidget()
     ai.addTab(BookAnalysisPage(profiles, lambda: load_gemini_key(db)), "Анализ книги")
     ai.addTab(BookRecommendationsPage(profiles, lambda: load_gemini_key(db)), "Подбор книг")
     window.register_screen("ИИ", ai)
+    sessions = ReadingSessionRepository(db, user_id)
+    history = ReadingHistoryPage(sessions, recipient)
+    stats = ReadingStatisticsPage(sessions)
+    window.register_screen("История", history)
+    window.register_screen("Статистика", stats)
     categories = CategoryRepository(db, user_id)
     books = BookRepository(db, user_id)
     window.set_categories(categories.list())
@@ -257,8 +270,10 @@ def _create_catalog_window(db, theme, users, user_id):
             path = Path(selected).absolute()
 
         reader = BookReader(window, book.title)
+        visited = set()
 
         def save_position(position):
+            visited.add(position)
             try:
                 if books.save_reading_position(book.id, position):
                     return
@@ -274,7 +289,18 @@ def _create_catalog_window(db, theme, users, user_id):
                     return
                 book.file_path = str(path)
             reader.position_changed.connect(save_position)
+            visited.add(reader.index)
+            started_at = int(time())
+            started = monotonic()
             reader.exec()
+            elapsed = max(1, round(monotonic() - started))
+            try:
+                sessions.add(book.id, started_at, elapsed, len(visited))
+            except sqlite3.Error:
+                window.statusBar().showMessage("Не удалось сохранить сеанс чтения.", 5000)
+            else:
+                history.refresh()
+                stats.refresh()
         except READ_ERRORS:
             QMessageBox.warning(window, "Чтение книги", "Не удалось прочитать файл книги.")
         except sqlite3.Error:

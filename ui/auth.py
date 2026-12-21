@@ -6,6 +6,7 @@ from PySide6.QtGui import QColor, QFontDatabase, QLinearGradient, QPainter
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from ui.catalog.widgets import button, label
+from ui.password_recovery import RecoveryDialog
 
 
 CARD_WIDTH = 642
@@ -191,7 +192,14 @@ class AuthWindow(QWidget):
 
     def _show_recovery_message(self):
         form = self.registration if self.registration_visible else self.login
-        form.show_message("Восстановление доступа пока недоступно.")
+        dialog = RecoveryDialog(self, self.users, form.email.text())
+        if dialog.exec() == dialog.DialogCode.Accepted:
+            self.login.email.setText(dialog.email.text().strip())
+            self.login.password.clear()
+            if self.registration_visible:
+                self.show_form(registration=False)
+            self.login.show_message("Пароль изменён. Войдите с новым паролем.", success=True)
+        dialog.deleteLater()
 
     def show_form(self, *, registration, email=None):
         if self.animation is not None or registration == self.registration_visible:
