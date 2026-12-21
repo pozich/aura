@@ -24,12 +24,15 @@ from data.book_import import BOOK_FILTER
 from data.gemini_settings import load_gemini_key
 from db import connection
 from db.catalog_ownership import claim_unassigned_catalog, has_unassigned_catalog
+from db.CRUD.book_analysis import BookAnalysisRepository
 from db.CRUD.books import BookRepository
 from db.CRUD.categories import CategoryRepository
 from db.CRUD.expert_sessions import ExpertSessionRepository
 from db.CRUD.notebooks import NotebookRepository
 from db.CRUD.users import UserRepository
 from ui.auth import AuthWindow
+from ui.catalog.book_analysis import BookAnalysisPage
+from ui.catalog.book_recommendations import BookRecommendationsPage
 from ui.catalog.comparison import ComparisonPage
 from ui.catalog.expert_sessions import ExpertSessionsPage
 from ui.catalog.library import LibraryPage
@@ -86,6 +89,7 @@ class CatalogWindow(QMainWindow):
             "Хранилище",
             "Блокноты",
             "Чат",
+            "ИИ",
             "Экспертная оценка",
             "Статистика",
             "История",
@@ -160,6 +164,10 @@ class CatalogWindow(QMainWindow):
         self.library.set_books(books)
         self.storage.set_books(books)
         self.comparison.set_books(books)
+        ai = self.screens.get("ИИ")
+        if ai is not None:
+            for index in range(ai.count()):
+                ai.widget(index).set_books(books)
 
     def show_add_error(self, message):
         self.storage.show_add_error(message)
@@ -191,6 +199,11 @@ def _create_catalog_window(db, theme, users, user_id):
     window.register_screen("Настройки", settings_page)
     window.evaluation.addTab(ExpertSessionsPage(ExpertSessionRepository(db, user_id)), "Экспертные сессии")
     window.register_screen("Блокноты", NotebooksPage(NotebookRepository(db, user_id)))
+    profiles = BookAnalysisRepository(db, user_id)
+    ai = QTabWidget()
+    ai.addTab(BookAnalysisPage(profiles, lambda: load_gemini_key(db)), "Анализ книги")
+    ai.addTab(BookRecommendationsPage(profiles, lambda: load_gemini_key(db)), "Подбор книг")
+    window.register_screen("ИИ", ai)
     categories = CategoryRepository(db, user_id)
     books = BookRepository(db, user_id)
     window.set_categories(categories.list())
