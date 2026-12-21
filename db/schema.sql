@@ -45,3 +45,13 @@ CREATE TABLE IF NOT EXISTS notebooks (
 );
 
 CREATE INDEX IF NOT EXISTS notebooks_by_owner ON notebooks (user_id, id);
+
+CREATE TABLE IF NOT EXISTS expert_sessions (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  inputs TEXT NOT NULL,
+  result TEXT
+);
+
+CREATE INDEX IF NOT EXISTS expert_sessions_by_owner ON expert_sessions (user_id, id);

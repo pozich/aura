@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QStackedWidget,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -25,10 +26,12 @@ from db import connection
 from db.catalog_ownership import claim_unassigned_catalog, has_unassigned_catalog
 from db.CRUD.books import BookRepository
 from db.CRUD.categories import CategoryRepository
+from db.CRUD.expert_sessions import ExpertSessionRepository
 from db.CRUD.notebooks import NotebookRepository
 from db.CRUD.users import UserRepository
 from ui.auth import AuthWindow
 from ui.catalog.comparison import ComparisonPage
+from ui.catalog.expert_sessions import ExpertSessionsPage
 from ui.catalog.library import LibraryPage
 from ui.catalog.notebooks import NotebooksPage
 from ui.catalog.reader import READ_ERRORS, BookReader
@@ -93,7 +96,9 @@ class CatalogWindow(QMainWindow):
         self.register_screen("Библиотека", self.library)
         self.register_screen("Хранилище", self.storage)
         self.comparison = ComparisonPage()
-        self.register_screen("Экспертная оценка", self.comparison)
+        self.evaluation = QTabWidget()
+        self.evaluation.addTab(self.comparison, "Ручное сравнение")
+        self.register_screen("Экспертная оценка", self.evaluation)
         bar.setFixedHeight(62)
 
         footer = QHBoxLayout()
@@ -184,6 +189,7 @@ def _create_catalog_window(db, theme, users, user_id):
     settings_page = SettingsPage(db, users, user_id)
     settings_page.sign_out_requested.connect(window.sign_out_requested.emit)
     window.register_screen("Настройки", settings_page)
+    window.evaluation.addTab(ExpertSessionsPage(ExpertSessionRepository(db, user_id)), "Экспертные сессии")
     window.register_screen("Блокноты", NotebooksPage(NotebookRepository(db, user_id)))
     categories = CategoryRepository(db, user_id)
     books = BookRepository(db, user_id)
