@@ -25,6 +25,7 @@ from data.book_import import BOOK_FILTER
 from data.gemini_settings import load_gemini_key
 from db import connection
 from db.catalog_ownership import claim_unassigned_catalog, has_unassigned_catalog
+from db.CRUD.ai_history import AiHistoryRepository
 from db.CRUD.book_analysis import BookAnalysisRepository
 from db.CRUD.books import BookRepository
 from db.CRUD.categories import CategoryRepository
@@ -35,6 +36,7 @@ from db.CRUD.users import UserRepository
 from ui.auth import AuthWindow
 from ui.catalog.book_analysis import BookAnalysisPage
 from ui.catalog.book_recommendations import BookRecommendationsPage
+from ui.catalog.chat import AiHistoryPage, ChatPage
 from ui.catalog.comparison import ComparisonPage
 from ui.catalog.expert_sessions import ExpertSessionsPage
 from ui.catalog.library import LibraryPage
@@ -42,7 +44,7 @@ from ui.catalog.notebooks import NotebooksPage
 from ui.catalog.reader import READ_ERRORS, BookReader
 from ui.catalog.reading_activity import ReadingHistoryPage, ReadingStatisticsPage
 from ui.catalog.settings import SettingsPage
-from ui.catalog.storage import StoragePage
+from ui.catalog.storage import BookEditor, StoragePage
 from ui.catalog.widgets import button
 from ui.styles import apply_theme
 
@@ -111,15 +113,15 @@ class CatalogWindow(QMainWindow):
         footer = QHBoxLayout()
         footer.setContentsMargins(68, 0, 68, 15)
         footer.setSpacing(10)
-        message = QLineEdit(placeholderText="Сообщение…")
-        message.setEnabled(False)
+        message = QLineEdit(placeholderText="Спросить Gemini о книгах…", maxLength=2000)
+        self.message = message
         message.setFixedHeight(48)
         send = button(">")
         send.setAccessibleName("Отправить сообщение")
         send.setToolTip("Отправить")
         send.setFixedSize(48, 48)
         send.setStyleSheet("border-radius: 8px; padding: 0; font-size: 22px")
-        send.setEnabled(False)
+        self.send = send
         footer.addWidget(message, 1)
         footer.addWidget(send)
 
@@ -173,7 +175,9 @@ class CatalogWindow(QMainWindow):
         ai = self.screens.get("ИИ")
         if ai is not None:
             for index in range(ai.count()):
-                ai.widget(index).set_books(books)
+                page = ai.widget(index)
+                if isinstance(page, (BookAnalysisPage, BookRecommendationsPage)):
+                    page.set_books(books)
 
     def show_add_error(self, message):
         self.storage.show_add_error(message)
@@ -208,9 +212,29 @@ def _create_catalog_window(db, theme, users, user_id):
     window.evaluation.addTab(ExpertSessionsPage(ExpertSessionRepository(db, user_id), recipient), "Экспертные сессии")
     window.register_screen("Блокноты", NotebooksPage(NotebookRepository(db, user_id)))
     profiles = BookAnalysisRepository(db, user_id)
+    requests = AiHistoryRepository(db, user_id)
+
+    def key_loader():
+        return load_gemini_key(db)
+
+    chat = ChatPage(requests, key_loader, window.message, window.send)
+    window.register_screen("Чат", chat)
+
+    def submit_message():
+        window.show_screen("Чат")
+        chat.submit(window.library.catalog)
+
+    window.message.returnPressed.connect(submit_message)
+    window.send.clicked.connect(submit_message)
     ai = QTabWidget()
-    ai.addTab(BookAnalysisPage(profiles, lambda: load_gemini_key(db)), "Анализ книги")
-    ai.addTab(BookRecommendationsPage(profiles, lambda: load_gemini_key(db)), "Подбор книг")
+    analysis = BookAnalysisPage(profiles, key_loader, requests)
+    selection = BookRecommendationsPage(profiles, key_loader, requests)
+    ai.addTab(analysis, "Анализ книги")
+    ai.addTab(selection, "Подбор книг")
+    ai_history = AiHistoryPage(requests)
+    ai.addTab(ai_history, "История запросов")
+    for page in (chat, analysis, selection):
+        page.saved.connect(ai_history.refresh)
     window.register_screen("ИИ", ai)
     sessions = ReadingSessionRepository(db, user_id)
     history = ReadingHistoryPage(sessions, recipient)
@@ -256,6 +280,15 @@ def _create_catalog_window(db, theme, users, user_id):
 
     def refresh_books():
         window.set_books(books.list())
+
+    def edit_book(book):
+        dialog = BookEditor(window, book, books)
+        if dialog.exec():
+            refresh_books()
+            window.statusBar().showMessage("Изменения сохранены.", 3000)
+        dialog.deleteLater()
+
+    window.storage.edit_requested.connect(edit_book)
 
     def read_book(book):
         path = Path(book.file_path) if book.file_path else None

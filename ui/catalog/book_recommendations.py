@@ -1,7 +1,7 @@
 import sqlite3
 from math import isclose
 
-from PySide6.QtCore import QThreadPool, Slot
+from PySide6.QtCore import QThreadPool, Signal, Slot
 from PySide6.QtWidgets import (
     QHBoxLayout, QHeaderView, QLineEdit, QSpinBox, QTableWidget, QTableWidgetItem,
     QTextBrowser, QVBoxLayout, QWidget,
@@ -14,8 +14,11 @@ from .widgets import button, label
 
 
 class BookRecommendationsPage(QWidget):
-    def __init__(self, repository, key_loader):
+    saved = Signal()
+
+    def __init__(self, repository, key_loader, history):
         super().__init__()
+        self.history = history
         self.repository = repository
         self.key_loader = key_loader
         self.books = {}
@@ -93,6 +96,8 @@ class BookRecommendationsPage(QWidget):
             return
         self._clear()
         self.pending = True
+        for field in self.weights.values():
+            field.setEnabled(False)
         self.request_books = self.books.copy()
         self.wish.setEnabled(False)
         self.search.setEnabled(False)
@@ -105,6 +110,8 @@ class BookRecommendationsPage(QWidget):
     def _finished(self, results, error):
         self.pending = False
         self.wish.setEnabled(True)
+        for field in self.weights.values():
+            field.setEnabled(True)
         self.search.setEnabled(bool(self.books))
         if self.books != self.request_books:
             self.status.setText("Библиотека изменилась. Запустите подбор заново.")
@@ -113,6 +120,16 @@ class BookRecommendationsPage(QWidget):
         else:
             self.results = results
             self._rank()
+            lines = [
+                "   ·   ".join(self.ranking.item(row, col).text() for col in range(self.ranking.columnCount()))
+                for row in range(self.ranking.rowCount())
+            ]
+            report = "\n".join(["Книга · Тема · Лёгкость · Краткость · Итог", *lines])
+            try:
+                self.history.add("selection", self.wish.text().strip(), report + "\n\n" + self.explanation.toPlainText())
+                self.saved.emit()
+            except sqlite3.Error:
+                self.status.setText("Подбор готов. Записать запрос в историю не удалось.")
 
     def _rank(self):
         if self.results is None:

@@ -1,6 +1,6 @@
 import sqlite3
 
-from PySide6.QtCore import QThreadPool
+from PySide6.QtCore import QThreadPool, Slot
 from PySide6.QtWidgets import QDialog, QFormLayout, QLineEdit, QVBoxLayout, QWidget
 from argon2.exceptions import Argon2Error
 
@@ -57,7 +57,13 @@ class RecoveryDialog(QDialog):
             recipient, code = issued
             task = MailTask(config, recipient, "Восстановление пароля Aura",
                             f"Одноразовый код восстановления: {code}\nКод действует 10 минут.")
+            task.signals.finished.connect(self._delivery_finished)
             QThreadPool.globalInstance().start(task)
+
+    @Slot(str)
+    def _delivery_finished(self, error):
+        if error:
+            self.status.setText(f"{error} Повторите запрос через минуту.")
 
     def _reset(self):
         if not self.code.text().strip():

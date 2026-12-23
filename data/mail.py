@@ -66,3 +66,32 @@ def send_mail(config, recipient, subject, body, *, attachment=None):
         raise ValueError("Почтовый сервер отклонил вход. Проверьте учётные данные SMTP.") from error
     except OSError as error:
         raise ValueError("Не удалось отправить письмо. Проверьте подключение и настройки SMTP.") from error
+
+
+def configure_mail():
+    from getpass import getpass
+
+    if CONFIG_PATH.exists():
+        raise SystemExit("Файл email_config.json уже существует. Для изменения откройте его локально.")
+    host = input("Сервер SMTP [smtp.gmail.com]: ").strip() or "smtp.gmail.com"
+    port = int(input("Порт [587]: ").strip() or "587")
+    if not 1 <= port <= 65535:
+        raise ValueError("Допустимый порт от 1 до 65535.")
+    sender = str(parse_recipient(input("Адрес отправителя: ")))
+    password = getpass("Пароль приложения для SMTP: ")
+    if not password.strip():
+        raise ValueError("Введите пароль приложения.")
+    settings = {
+        "smtp_host": host, "smtp_port": port, "smtp_mode": "ssl" if port == 465 else "starttls",
+        "sender_email": sender, "app_password": password,
+    }
+    with open(CONFIG_PATH, "x", encoding="utf-8", opener=lambda path, flags: os.open(path, flags, 0o600)) as file:
+        json.dump(settings, file, indent=2)
+    print("Настройки отправителя сохранены локально в email_config.json.")
+
+
+if __name__ == "__main__":
+    try:
+        configure_mail()
+    except (ValueError, OSError) as error:
+        raise SystemExit(f"Не удалось настроить отправку. {error}") from error

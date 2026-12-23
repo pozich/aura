@@ -1,6 +1,6 @@
 import sqlite3
 
-from PySide6.QtCore import QThreadPool, Slot
+from PySide6.QtCore import QThreadPool, Signal, Slot
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QTextBrowser, QVBoxLayout, QWidget
 
 from data.book_analysis import analyze_book
@@ -10,8 +10,11 @@ from .widgets import button, label
 
 
 class BookAnalysisPage(QWidget):
-    def __init__(self, repository, key_loader):
+    saved = Signal()
+
+    def __init__(self, repository, key_loader, history):
         super().__init__()
+        self.history = history
         self.repository = repository
         self.key_loader = key_loader
         self.books = {}
@@ -56,7 +59,7 @@ class BookAnalysisPage(QWidget):
             self.status.setText("Не удалось загрузить сохранённый анализ.")
             return
         if profile:
-            self._render(profile)
+            self.output.setPlainText(self._format(profile))
 
     def _analyze(self):
         book = self.books.get(self.choice.currentData())
@@ -70,7 +73,7 @@ class BookAnalysisPage(QWidget):
         if not key:
             self.status.setText("Добавьте ключ Gemini в настройках.")
             return
-        self.pending = (book.id, book.file_path)
+        self.pending = (book.id, book.file_path, f"{book.title} — {book.author}")
         self.choice.setEnabled(False)
         self.analyze.setEnabled(False)
         self.status.setText("Gemini анализирует отрывки…")
@@ -80,7 +83,7 @@ class BookAnalysisPage(QWidget):
 
     @Slot(object, str)
     def _finished(self, profile, error):
-        book_id, path = self.pending
+        book_id, path, request = self.pending
         self.pending = None
         self.choice.setEnabled(True)
         self.analyze.setEnabled(bool(self.books))
@@ -98,15 +101,22 @@ class BookAnalysisPage(QWidget):
             return
         self.status.setText(f"Анализ сохранён. Модель — {profile['model']}.")
         if self.choice.currentData() == book_id:
-            self._render(profile)
+            self.output.setPlainText(self._format(profile))
 
-    def _render(self, profile):
+        try:
+            self.history.add("analysis", request, self._format(profile))
+            self.saved.emit()
+        except sqlite3.Error:
+            self.status.setText("Анализ сохранён в книге. Записать запрос в историю не удалось.")
+
+    @staticmethod
+    def _format(profile):
         evidence = [
             f"«{item['quote']}» ({item['location']})\n{item['reason']}"
             for item in profile["evidence"]
         ]
-        self.output.setPlainText("\n\n".join([
+        return "\n\n".join([
             profile["summary"], "Темы — " + ", ".join(profile["topics"]),
             "Сложность чтения — " + profile["difficulty"], "Основания", *evidence,
             f"Ограничения\nВыборка из {profile['fragment_count']} фрагментов. {profile['limitations']}",
-        ]))
+        ])

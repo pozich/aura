@@ -59,7 +59,10 @@ class AuthForm(QFrame):
         self.email.setInputMethodHints(Qt.InputMethodHint.ImhEmailCharactersOnly)
         self.password = self._field("Пароль", 225 if registration else 197)
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
-        submit_y = 301 if registration else 269
+        if registration:
+            self.repeat = self._field("Повторите пароль", 284)
+            self.repeat.setEchoMode(QLineEdit.EchoMode.Password)
+        submit_y = 348 if registration else 269
         self.submit = button("Зарегистрироваться" if registration else "Войти", self.submitted.emit)
         self.submit.setProperty("class", "authSubmit")
         self.submit.setParent(self)
@@ -71,7 +74,7 @@ class AuthForm(QFrame):
         self.message.setWordWrap(True)
         self.switch = self.link(
             "Уже есть аккаунт? Войти" if registration else "Нет аккаунта? Зарегистрироваться",
-            369 if registration else 355,
+            422 if registration else 355,
         )
         self.recovery = self.link("Восстановление аккаунта", 393) if not registration else None
         if self.recovery is not None:
@@ -79,6 +82,7 @@ class AuthForm(QFrame):
         fields = [self.email, self.password]
         if self.name is not None:
             fields.insert(0, self.name)
+            fields.append(self.repeat)
         for field in fields:
             field.returnPressed.connect(self.submitted.emit)
 
@@ -207,6 +211,8 @@ class AuthWindow(QWidget):
         outgoing = self.registration if self.registration_visible else self.login
         incoming = self.registration if registration else self.login
         outgoing.password.clear()
+        if outgoing is self.registration:
+            outgoing.repeat.clear()
         incoming.show_message("")
         if email is not None:
             incoming.email.setText(email.strip())
@@ -258,6 +264,10 @@ class AuthWindow(QWidget):
         if self.animation is not None or not self.registration_visible:
             return
         form = self.registration
+        if form.password.text() != form.repeat.text():
+            form.show_message("Пароли не совпадают.")
+            form.repeat.setFocus()
+            return
         try:
             self.users.register(form.email.text(), form.name.text(), form.password.text())
         except ValueError as error:
