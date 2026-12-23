@@ -275,7 +275,51 @@ class AddBookDialog(QDialog):
         )
 
 
+class BookEditor(QDialog):
+    def __init__(self, parent, book, repository):
+        super().__init__(parent)
+        self.book_id = book.id
+        self.repository = repository
+        self.setWindowTitle("Редактировать книгу")
+        self.setMinimumWidth(480)
+        self.title = QLineEdit(book.title, accessibleName="Название книги")
+        self.author = QLineEdit(book.author, accessibleName="Автор")
+        self.status = label("", muted=True)
+        self.title.textChanged.connect(self.status.clear)
+        self.author.textChanged.connect(self.status.clear)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 22, 24, 22)
+        layout.setSpacing(10)
+        layout.addWidget(label("Название книги"))
+        layout.addWidget(self.title)
+        layout.addWidget(label("Автор"))
+        layout.addWidget(self.author)
+        layout.addWidget(self.status)
+        actions = QHBoxLayout()
+        actions.addStretch()
+        actions.addWidget(button("Отмена", self.reject))
+        self.save = button("Сохранить", self._save)
+        self.save.setDefault(True)
+        actions.addWidget(self.save)
+        layout.addLayout(actions)
+
+    def _save(self):
+        try:
+            updated = self.repository.update(self.book_id, self.title.text(), self.author.text())
+        except ValueError as error:
+            self.status.setText(str(error))
+            return
+        except sqlite3.Error:
+            self.status.setText("Не удалось сохранить книгу.")
+            return
+        if not updated:
+            self.status.setText("Книга больше недоступна.")
+            return
+        self.accept()
+
+
 class BookCard(QWidget):
+    edit_requested = Signal(object)
     delete_requested = Signal(int)
 
     def __init__(self, book):
@@ -308,6 +352,14 @@ class BookCard(QWidget):
             "padding: 0; color: #d4d4d4; font-size: 29px}"
             "QPushButton:hover, QPushButton:focus {background: #262626; color: #ffffff}"
         )
+
+        edit = button("✎", lambda: self.edit_requested.emit(book))
+        edit.setParent(self)
+        edit.setFixedSize(40, 40)
+        edit.move(8, 8)
+        edit.setAccessibleName(f"Редактировать книгу «{book.title}»")
+        edit.setToolTip("Изменить название и автора")
+        edit.setStyleSheet(remove.styleSheet().replace("29px", "22px"))
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -362,6 +414,7 @@ class CategoryButton(QPushButton):
 
 
 class StoragePage(QWidget):
+    edit_requested = Signal(object)
     add_book_requested = Signal(str, str, str, str, object)
     add_category_requested = Signal()
     delete_book_requested = Signal(int)
@@ -446,6 +499,7 @@ class StoragePage(QWidget):
             books = [book for book in books if book.category_title == title]
         for index, book in enumerate(books):
             card = BookCard(book)
+            card.edit_requested.connect(self.edit_requested.emit)
             card.delete_requested.connect(self.delete_book_requested.emit)
             self.storage_grid.addWidget(card, index // 7, index % 7)
         index = len(books)

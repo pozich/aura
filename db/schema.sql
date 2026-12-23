@@ -80,3 +80,14 @@ CREATE TABLE IF NOT EXISTS password_resets (
   expires_at INTEGER NOT NULL,
   attempts_left INTEGER NOT NULL CHECK (attempts_left >= 0)
 );
+
+CREATE TABLE IF NOT EXISTS ai_history (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('chat', 'analysis', 'selection')),
+  request TEXT NOT NULL,
+  response TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS ai_history_by_user ON ai_history(user_id, id);
