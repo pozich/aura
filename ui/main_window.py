@@ -197,8 +197,8 @@ class CatalogWindow(QMainWindow):
     def book_saved(self, books):
         self.library.search.clear()
         self.set_books(books)
-        self.storage.reset_form()
-        self.show_library()
+        if self.storage.finish_import():
+            self.show_library()
 
 
 def _create_catalog_window(db, theme, users, user_id):

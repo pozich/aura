@@ -6,7 +6,7 @@ from PySide6.QtGui import QColor, QFontDatabase, QLinearGradient, QPainter
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from ui.catalog.widgets import button, label
-from ui.password_recovery import RecoveryDialog
+from ui.password_recovery import RecoveryForm
 
 
 CARD_WIDTH = 642
@@ -145,7 +145,6 @@ class AuthWindow(QWidget):
         family = next((font for font in ("Roboto", "Liberation Sans") if font in fonts), None)
         font_style = f'QWidget {{font-family: "{family}";}}\n' if family else ""
         self.setStyleSheet(font_style + AUTH_STYLE)
-        self.registration_visible = False
         self.animation = None
         self.left = AuthPreview("←")
         self.right = AuthPreview("→")
@@ -154,7 +153,11 @@ class AuthWindow(QWidget):
         card_view.setFixedSize(CARD_WIDTH, CARD_HEIGHT)
         self.login = AuthForm(card_view)
         self.registration = AuthForm(card_view, registration=True)
+        self.recovery = RecoveryForm(card_view, users)
         self.registration.hide()
+        self.recovery.hide()
+        self.cards = [self.registration, self.login, self.recovery]
+        self.current = self.login
 
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
@@ -170,58 +173,54 @@ class AuthWindow(QWidget):
         layout.addLayout(row)
         layout.addStretch()
 
-        self.left.action.clicked.connect(lambda: self._preview_clicked(left=True))
-        self.right.action.clicked.connect(lambda: self._preview_clicked(left=False))
-        self.login.switch.clicked.connect(lambda: self.show_form(registration=True))
-        self.login.recovery.clicked.connect(self._show_recovery_message)
-        self.registration.switch.clicked.connect(lambda: self.show_form(registration=False))
+        self.left.action.clicked.connect(lambda: self.show_form(self.neighbor(-1)))
+        self.right.action.clicked.connect(lambda: self.show_form(self.neighbor(1)))
+        self.login.switch.clicked.connect(lambda: self.show_form(self.registration))
+        self.login.recovery.clicked.connect(lambda: self.show_form(self.recovery))
+        self.registration.switch.clicked.connect(lambda: self.show_form(self.login))
+        self.recovery.switch.clicked.connect(lambda: self.show_form(self.login))
+        self.recovery.restored.connect(self._restored)
         self.login.submitted.connect(self._login)
         self.registration.submitted.connect(self._register)
         self._update_previews()
         self.login.email.setFocus()
 
+    def neighbor(self, step):
+        return self.cards[(self.cards.index(self.current) + step) % len(self.cards)]
+
     def _update_previews(self):
-        if self.registration_visible:
-            self.left.set_caption("Восстановление", recovery=True)
-            self.right.set_caption("Вход")
-        else:
-            self.left.set_caption("Регистрация")
-            self.right.set_caption("Восстановление", recovery=True)
+        names = {self.login: "Вход", self.registration: "Регистрация", self.recovery: "Восстановление"}
+        for preview, step in ((self.left, -1), (self.right, 1)):
+            target = self.neighbor(step)
+            preview.set_caption(names[target], recovery=target is self.recovery)
 
-    def _preview_clicked(self, *, left):
-        if left != self.registration_visible:
-            self.show_form(registration=not self.registration_visible)
-        else:
-            self._show_recovery_message()
+    def _restored(self, email):
+        self.show_form(self.login, email)
+        self.login.show_message("Пароль изменён. Войдите с новым паролем.", success=True)
 
-    def _show_recovery_message(self):
-        form = self.registration if self.registration_visible else self.login
-        dialog = RecoveryDialog(self, self.users, form.email.text())
-        if dialog.exec() == dialog.DialogCode.Accepted:
-            self.login.email.setText(dialog.email.text().strip())
-            self.login.password.clear()
-            if self.registration_visible:
-                self.show_form(registration=False)
-            self.login.show_message("Пароль изменён. Войдите с новым паролем.", success=True)
-        dialog.deleteLater()
-
-    def show_form(self, *, registration, email=None):
-        if self.animation is not None or registration == self.registration_visible:
+    def show_form(self, incoming, email=None):
+        if self.animation is not None or incoming is self.current:
             return
-        outgoing = self.registration if self.registration_visible else self.login
-        incoming = self.registration if registration else self.login
+        outgoing = self.current
+        outgoing.setEnabled(False)
+        incoming.setEnabled(True)
         outgoing.password.clear()
-        if outgoing is self.registration:
+        if outgoing is not self.login:
             outgoing.repeat.clear()
-        incoming.show_message("")
+        if outgoing is self.recovery:
+            self.recovery.code.clear()
+        if incoming is self.recovery:
+            incoming.email.setText(outgoing.email.text().strip())
+            incoming.status.clear()
+        else:
+            incoming.show_message("")
         if email is not None:
             incoming.email.setText(email.strip())
-            incoming.show_message("Аккаунт создан. Теперь войдите.", success=True)
-        offset = -CARD_WIDTH if registration else CARD_WIDTH
+        offset = -CARD_WIDTH if incoming is self.neighbor(-1) else CARD_WIDTH
+        self.current = incoming
         incoming.move(offset, 0)
         incoming.show()
         incoming.raise_()
-        self.registration_visible = registration
         self._update_previews()
         group = QParallelAnimationGroup(self)
         for card, target in ((outgoing, QPoint(-offset, 0)), (incoming, QPoint())):
@@ -237,13 +236,15 @@ class AuthWindow(QWidget):
 
     def _finish_transition(self, outgoing, incoming, email):
         outgoing.hide()
-        field = incoming.password if email is not None else incoming.name or incoming.email
+        field = incoming.password if email is not None else incoming.email
+        if incoming is self.registration:
+            field = incoming.name
         field.setFocus()
         self.animation.deleteLater()
         self.animation = None
 
     def _login(self):
-        if self.animation is not None or self.registration_visible:
+        if self.animation is not None or self.current is not self.login:
             return
         form = self.login
         if not form.email.text().strip() or not form.password.text():
@@ -261,7 +262,7 @@ class AuthWindow(QWidget):
         self.authenticated.emit(user_id)
 
     def _register(self):
-        if self.animation is not None or not self.registration_visible:
+        if self.animation is not None or self.current is not self.registration:
             return
         form = self.registration
         if form.password.text() != form.repeat.text():
@@ -279,7 +280,8 @@ class AuthWindow(QWidget):
         email = form.email.text()
         form.name.clear()
         form.email.clear()
-        self.show_form(registration=False, email=email)
+        self.show_form(self.login, email)
+        self.login.show_message("Аккаунт создан. Теперь войдите.", success=True)
 
     def paintEvent(self, event):
         painter = QPainter(self)

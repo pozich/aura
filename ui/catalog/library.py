@@ -100,6 +100,9 @@ class LibraryPage(QWidget):
         )
         self.recommendations_hint.setWordWrap(True)
         self.recommendations_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        for hint in (self.categories_hint, self.recommendations_hint):
+            hint.setStyleSheet(f"font-size: 16px; color: {text_color}; padding-bottom: 18px;"
+                               "border-bottom: 1px solid rgba(138, 148, 154, 95)")
         self.add_link = button("+\nПерейти в хранилище", self.open_storage.emit)
         self.add_link.setStyleSheet(PANEL_ACTION_STYLE)
         self.add_link.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -262,7 +265,8 @@ class LibraryPage(QWidget):
         self.sort.setGeometry(width - 308, 29, 280, 43)
         self.categories.setGeometry(32, 111, 116, 30)
         self.all_books.setGeometry(44, 148, 204, 46)
-        self.categories_hint.setGeometry(44, 111, 250, 56)
+        hint_y = (self.height() - 126) // 2 - 105
+        self.categories_hint.setGeometry(44, hint_y, 250, 78)
         action_y = (self.height() - 126) // 2
         has_sidebar = bool(self.catalog or self.category_titles)
         if has_sidebar:
@@ -271,7 +275,7 @@ class LibraryPage(QWidget):
         list_y = 200
         self.category_list.setGeometry(44, list_y, 250, max(0, action_y - list_y))
         self.right_title.setGeometry(width - 290, 111, 250, 36)
-        self.recommendations_hint.setGeometry(width - 290, 111, 250, 56)
+        self.recommendations_hint.setGeometry(width - 290, hint_y, 250, 78)
         self.add_link.setGeometry(width - 294, (self.height() - 126) // 2, 258, 126)
         self.recommendations_list.setGeometry(width - 290, 167, 250, 330)
         self.recommendations_list.setWordWrap(True)
@@ -279,11 +283,15 @@ class LibraryPage(QWidget):
         for widget, y in ((self.empty_title, -28), (self.empty_caption, 13)):
             widget.setGeometry(mid - 330, self.height() // 2 + y, 660, 35)
             widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.author.setGeometry(mid - 280, 505, 560, 25)
-        self.details.setGeometry(mid - 280, 532, 560, 42)
-        self.previous_book.setGeometry(mid - 344, 520, 44, 42)
-        self.next_book.setGeometry(mid + 300, 520, 44, 42)
-        self.read_book.setGeometry(mid - 84, 586, 168, 42)
+        info_y = self._cover_height() + 144
+        self.author.setGeometry(mid - 280, info_y, 560, 25)
+        self.details.setGeometry(mid - 280, info_y + 27, 560, 42)
+        self.previous_book.setGeometry(mid - 344, info_y + 15, 44, 42)
+        self.next_book.setGeometry(mid + 300, info_y + 15, 44, 42)
+        self.read_book.setGeometry(mid - 84, info_y + 81, 168, 42)
+
+    def _cover_height(self):
+        return max(306, min(480, self.height() - 316, round(self.width() * 0.255)))
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -316,10 +324,12 @@ class LibraryPage(QWidget):
         colors = ("#791b3a", "#155e75", "#44306b", "#284d58", "#532867")
         for i in range(max(0, self.selected - 2), min(len(self.books), self.selected + 3)):
             offset = i - self.selected
-            w = 204 if offset == 0 else 178 if abs(offset) == 1 else 164
+            scale = (1.0, 0.81, 0.70)[abs(offset)]
+            w = round(self._cover_height() * scale * 2 / 3)
             h = w * 3 // 2
-            x = round(center + offset * 250 - w / 2)
-            y = 145 + (306 - h) // 2
+            spacing = min(width * 0.168, 330)
+            x = round(center + offset * spacing - w / 2)
+            y = 108 + (self._cover_height() - h) // 2
             book = self.books[i]
             cache_key = (book.id, w)
             if cache_key not in self.covers:

@@ -1,7 +1,7 @@
 import sqlite3
 
-from PySide6.QtCore import QThreadPool, Slot
-from PySide6.QtWidgets import QDialog, QFormLayout, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtCore import QThreadPool, Qt, Signal, Slot
+from PySide6.QtWidgets import QFrame, QLineEdit
 from argon2.exceptions import Argon2Error
 
 from data.mail import load_mail_config, parse_recipient
@@ -9,33 +9,53 @@ from ui.catalog.widgets import button, label
 from ui.mail import MailTask
 
 
-class RecoveryDialog(QDialog):
-    def __init__(self, parent, users, email):
+class RecoveryForm(QFrame):
+    restored = Signal(str)
+
+    def __init__(self, parent, users):
         super().__init__(parent)
+        self.setObjectName("authForm")
+        self.setFixedSize(parent.size())
         self.users = users
-        self.setWindowTitle("Восстановление аккаунта")
-        self.setMinimumWidth(540)
-        self.email = QLineEdit(email, placeholderText="Почта аккаунта", accessibleName="Почта аккаунта")
-        self.code = QLineEdit(placeholderText="Код из письма", accessibleName="Код из письма")
+        heading = label("Восстановление аккаунта", size=25, bold=True)
+        heading.setParent(self)
+        heading.setGeometry(43, 25, 554, 44)
+        self.email = self._input("Почта", 88)
+        self.email.resize(365, 47)
+        self.request = self._button("Получить код", self._request_code, 420, 88, 177)
+        self.code = self._input("Код из письма · 8 цифр", 147)
         self.code.setMaxLength(80)
-        self.password = QLineEdit(echoMode=QLineEdit.EchoMode.Password, accessibleName="Новый пароль")
-        self.repeat = QLineEdit(echoMode=QLineEdit.EchoMode.Password, accessibleName="Повторите пароль")
-        fields = QFormLayout()
-        fields.addRow("Почта", self.email)
-        fields.addRow(button("Получить код", self._request_code))
-        self.reset_fields = QWidget()
-        form = QFormLayout(self.reset_fields)
-        form.setContentsMargins(0, 0, 0, 0)
-        form.addRow("Код из письма", self.code)
-        form.addRow("Новый пароль", self.password)
-        form.addRow("Повторите пароль", self.repeat)
-        form.addRow(button("Сохранить новый пароль", self._reset))
-        self.status = label("", muted=True)
+        self.code.setInputMethodHints(Qt.InputMethodHint.ImhDigitsOnly)
+        self.password = self._input("Новый пароль", 206)
+        self.repeat = self._input("Повторите пароль", 265)
+        for field in (self.password, self.repeat):
+            field.setEchoMode(QLineEdit.EchoMode.Password)
+        self.submit = self._button("Сохранить новый пароль", self._reset, 43, 328, 554)
+        self.status = label("", size=14, muted=True)
+        self.status.setParent(self)
         self.status.setWordWrap(True)
-        layout = QVBoxLayout(self)
-        layout.addLayout(fields)
-        layout.addWidget(self.reset_fields)
-        layout.addWidget(self.status)
+        self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status.setGeometry(43, 379, 554, 44)
+        self.switch = button("Вернуться ко входу")
+        self.switch.setParent(self)
+        self.switch.setProperty("class", "authLink")
+        self.switch.setGeometry(43, 427, 554, 30)
+        self.email.returnPressed.connect(self._request_code)
+        self.code.returnPressed.connect(self.password.setFocus)
+        self.repeat.returnPressed.connect(self._reset)
+
+    def _input(self, caption, y):
+        field = QLineEdit(self, placeholderText=caption, accessibleName=caption)
+        field.setProperty("class", "authInput")
+        field.setGeometry(43, y, 554, 47)
+        return field
+
+    def _button(self, title, action, x, y, width):
+        control = button(title, action)
+        control.setParent(self)
+        control.setProperty("class", "authSubmit")
+        control.setGeometry(x, y, width, 47)
+        return control
 
     def _request_code(self):
         try:
@@ -66,7 +86,8 @@ class RecoveryDialog(QDialog):
             self.status.setText(f"{error} Повторите запрос через минуту.")
 
     def _reset(self):
-        if not self.code.text().strip():
+        code = self.code.text().strip()
+        if not code:
             self.status.setText("Введите код из письма.")
             return
         password = self.password.text()
@@ -74,7 +95,7 @@ class RecoveryDialog(QDialog):
             self.status.setText("Новые пароли не совпадают.")
             return
         try:
-            changed = self.users.reset_password(self.email.text(), self.code.text(), password)
+            changed = self.users.reset_password(self.email.text(), code, password)
         except ValueError as error:
             self.status.setText(str(error))
             return
@@ -84,4 +105,4 @@ class RecoveryDialog(QDialog):
         if not changed:
             self.status.setText("Код неверен, истёк или уже использован. Запросите новый при необходимости.")
             return
-        self.accept()
+        self.restored.emit(self.email.text().strip())

@@ -1,4 +1,5 @@
 import sqlite3
+from collections import deque
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
@@ -13,7 +14,6 @@ from data.book_import import BOOK_FILTER, read_book_preview
 from data.gemini_genre import suggest_book_details
 from data.litres_cover import MAX_COVER_BYTES, find_litres_cover
 
-from .open_library import OpenLibraryDialog
 from .widgets import button, card_cover, cover_pixmap, label
 
 
@@ -63,15 +63,36 @@ class AddBookDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Добавить книгу")
         self.setObjectName("AddBookDialog")
-        self.setStyleSheet("QDialog#AddBookDialog {background: #131313; border-radius: 12px}")
-        self.setFixedSize(580, 436)
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setStyleSheet("""
+            QFrame#shade {background: rgba(0, 0, 0, 165)}
+            QFrame#bookForm {background: #151719; border: 1px solid #35393c; border-radius: 20px}
+            QFrame#bookForm QLabel {color: #e8eeee}
+            QFrame#bookForm QLabel[role="muted"] {color: #a5b1b6}
+            QFrame#bookForm QLineEdit, QFrame#bookForm QComboBox {
+                background: #232629; color: #f1f5f9; border: 1px solid #393f42;
+                border-radius: 8px; padding: 0 12px
+            }
+            QFrame#bookForm QComboBox QLineEdit {border: none; padding: 0}
+            QFrame#bookForm QPushButton {color: #eef2f4; background: #25292c}
+            QFrame#bookForm QPushButton:hover {background: #353b40}
+            QFrame#bookForm QPushButton#create {background: #d6ebe5; color: #101818}
+            QFrame#bookForm QPushButton#create:hover {background: #e8faf5}
+            QFrame#bookForm QPushButton#create:disabled {background: #728481}
+            QFrame#bookForm QPushButton#close {background: transparent; color: #bcc6c9;
+                font-size: 26px; padding: 0; border: none}
+            QFrame#bookForm QPushButton#close:hover {background: #303438}
+        """)
+        self.queue = deque()
         self.path = ""
         self.cover_data = None
         self.key_loader = key_loader
         self.category_titles = []
         self.request_id = 0
         self.edited_fields = set()
-        self.finished.connect(self._invalidate_request)
+        self.finished.connect(self._clear)
+        self.rejected.connect(self.queue.clear)
         self.title_input = QLineEdit(placeholderText="Название книги")
         self.author_input = QLineEdit(placeholderText="Автор")
         self.title_input.textEdited.connect(lambda: self.edited_fields.add("title"))
@@ -86,7 +107,7 @@ class AddBookDialog(QDialog):
         self.category_input.activated.connect(self._mark_category_edited)
         self.cover_preview = label("Без обложки", size=12, muted=True)
         self.cover_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.cover_preview.setFixedSize(100, 150)
+        self.cover_preview.setFixedSize(144, 216)
         self.filename = label("Файл не выбран", size=14, muted=True)
         self.status = label("", size=14)
         self.status.setWordWrap(True)
@@ -94,44 +115,105 @@ class AddBookDialog(QDialog):
         self.submit.setFixedSize(192, 42)
         self.submit.setDefault(True)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 25)
-        layout.setSpacing(16)
-        layout.addWidget(label("Добавить", size=24, bold=True))
-        catalog_row = QHBoxLayout()
-        catalog_row.addWidget(label("Книга", muted=True))
-        catalog_row.addStretch()
-        self.catalog_search = button("Найти в Open Library…", self._search_open_library)
-        self.catalog_search.setAutoDefault(False)
-        catalog_row.addWidget(self.catalog_search)
-        layout.addLayout(catalog_row)
+        self.submit.setObjectName("create")
+        self.shade = QFrame(self)
+        self.shade.setObjectName("shade")
+        self.panel = QFrame(self.shade)
+        self.panel.setObjectName("bookForm")
+        self.panel.setFixedSize(660, 508)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self.shade)
+        QVBoxLayout(self.shade).addWidget(self.panel, alignment=Qt.AlignmentFlag.AlignCenter)
+        layout = QVBoxLayout(self.panel)
+        layout.setContentsMargins(32, 22, 32, 26)
+        layout.setSpacing(12)
+        header = QHBoxLayout()
+        self.heading = label("Добавить книгу", size=24, bold=True)
+        header.addWidget(self.heading, 1)
+        close = button("×", self.reject)
+        close.setObjectName("close")
+        close.setFixedSize(38, 38)
+        close.setAccessibleName("Закрыть")
+        close.setAutoDefault(False)
+        header.addWidget(close)
+        layout.addLayout(header)
+        file_row = QHBoxLayout()
+        choose = button("Выбрать файл…", self._choose_file)
+        choose.setAutoDefault(False)
+        choose.setFixedHeight(42)
+        file_row.addWidget(choose)
+        file_row.addSpacing(8)
+        file_row.addWidget(self.filename, 1)
+        layout.addLayout(file_row)
+        layout.addWidget(self._divider())
         metadata = QHBoxLayout()
-        metadata.setSpacing(16)
+        metadata.setSpacing(24)
         metadata.addWidget(self.cover_preview)
         fields = QVBoxLayout()
-        for field in (self.title_input, self.author_input, self.category_input):
+        fields.setSpacing(6)
+        for caption, field in (("Название", self.title_input), ("Автор", self.author_input),
+                               ("Категория", self.category_input)):
+            fields.addWidget(label(caption, size=14, muted=True))
             field.setFixedHeight(42)
             fields.addWidget(field)
         metadata.addLayout(fields, 1)
         layout.addLayout(metadata)
-        file_row = QHBoxLayout()
-        file_row.addWidget(button("Выбрать файл…", self._choose_file), 2)
-        file_row.addWidget(self.filename, 1)
-        layout.addLayout(file_row)
         layout.addWidget(self.status)
-        layout.addStretch()
-        layout.addWidget(self.submit, alignment=Qt.AlignmentFlag.AlignHCenter)
+        layout.addWidget(self._divider())
+        actions = QHBoxLayout()
+        self.skip = button("Пропустить", self.next_file)
+        self.skip.setAutoDefault(False)
+        self.skip.hide()
+        actions.addWidget(self.skip)
+        actions.addStretch()
+        actions.addWidget(self.submit)
+        layout.addLayout(actions)
+
+    @staticmethod
+    def _divider():
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet("background: #35393c")
+        return line
+
+    def open(self):
+        self.setGeometry(self.parentWidget().window().geometry())
+        super().open()
+
+    def mousePressEvent(self, event):
+        if not self.panel.rect().contains(self.panel.mapFrom(self, event.position().toPoint())):
+            self.reject()
+        else:
+            super().mousePressEvent(event)
+
+    def _clear(self):
+        self._invalidate_request()
+        self.title_input.clear()
+        self.author_input.clear()
+        self.category_input.setCurrentIndex(-1)
+        self._set_cover(None)
+        self.status.clear()
+        self.path = ""
+        self.filename.setText("Файл не выбран")
+        self.filename.setToolTip("")
+        self.heading.setText("Добавить книгу")
+        self.skip.hide()
 
     def _choose_file(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Выбрать книгу", "", BOOK_FILTER
-        )
-        if not path:
-            return
+        path, _ = QFileDialog.getOpenFileName(self, "Выбрать книгу", "", BOOK_FILTER)
+        if path:
+            self.load_file(path)
 
+    def next_file(self):
+        self.load_file(self.queue.popleft())
+
+    def load_file(self, path):
+        self._clear()
+        if self.queue:
+            self.skip.show()
+            self.heading.setText(f"Добавить книгу · осталось {len(self.queue) + 1}")
         selected = Path(path)
-        self._invalidate_request()
-        self.status.clear()
         try:
             preview = read_book_preview(selected)
         except (OSError, ParseError, ValueError) as error:
@@ -161,20 +243,6 @@ class AddBookDialog(QDialog):
             QThreadPool.globalInstance().start(task)
         self._request_details(preview)
 
-    def _search_open_library(self):
-        dialog = OpenLibraryDialog(self, self.title_input.text())
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            book = dialog.selected_book
-            self.edited_fields.update(("title", "author"))
-            self.title_input.setText(book.title)
-            self.author_input.setText(book.author)
-            if not book.author:
-                self.status.setText("В Open Library автор не указан. Заполните поле «Автор».")
-                self.author_input.setFocus()
-            else:
-                self.status.clear()
-        dialog.deleteLater()
-
     def set_categories(self, categories):
         current = self.category_input.currentText()
         self.category_titles = [category.title for category in categories]
@@ -185,7 +253,7 @@ class AddBookDialog(QDialog):
     def _set_cover(self, data, source="Обложка из файла"):
         if data and len(data) > MAX_COVER_BYTES:
             data = None
-        preview = cover_pixmap(data, 100, 150)
+        preview = cover_pixmap(data, 144, 216)
         self.cover_data = data if not preview.isNull() else None
         if self.cover_data:
             self.cover_preview.setPixmap(preview)
@@ -422,6 +490,7 @@ class StoragePage(QWidget):
 
     def __init__(self, key_loader=None):
         super().__init__()
+        self.setAcceptDrops(True)
         self.dialog = AddBookDialog(self, key_loader)
         self.dialog.submitted.connect(self.add_book_requested.emit)
         storage_layout = QVBoxLayout(self)
@@ -456,8 +525,33 @@ class StoragePage(QWidget):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidgetResizable(True)
         scroll.setWidget(tiles)
+        self.drop_caption = "Перетащите сюда книги в формате EPUB, PDF, FB2 или FB2.ZIP"
+        self.drop_hint = label(self.drop_caption, size=14, muted=True)
+        storage_layout.addWidget(self.drop_hint)
+        storage_layout.addSpacing(12)
         storage_layout.addWidget(scroll, 1)
         self.set_categories([])
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls() and Qt.DropAction.CopyAction & event.possibleActions():
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+
+    def dropEvent(self, event):
+        paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
+        supported = [path for path in paths if path.lower().endswith((".epub", ".pdf", ".fb2", ".fb2.zip"))
+                     and Path(path).is_file()]
+        if not supported or self.dialog.isVisible():
+            self.drop_hint.setText("Выберите локальные файлы EPUB, PDF, FB2 или FB2.ZIP.")
+            event.ignore()
+            return
+        event.setDropAction(Qt.DropAction.CopyAction)
+        event.accept()
+        skipped = len(event.mimeData().urls()) - len(supported)
+        self.drop_hint.setText(f"Пропущено неподдерживаемых файлов: {skipped}" if skipped else self.drop_caption)
+        self.dialog.queue.extend(supported[1:])
+        self.dialog.open()
+        self.dialog.load_file(supported[0])
 
     def set_books(self, books):
         self.books = list(books)
@@ -510,13 +604,9 @@ class StoragePage(QWidget):
     def show_add_error(self, message):
         self.dialog.status.setText(message)
 
-    def reset_form(self):
-        self.dialog.close()
-        self.dialog.title_input.clear()
-        self.dialog.author_input.clear()
-        self.dialog.category_input.setCurrentIndex(-1)
-        self.dialog._set_cover(None)
-        self.dialog.status.clear()
-        self.dialog.path = ""
-        self.dialog.filename.setText("Файл не выбран")
-        self.dialog.filename.setToolTip("")
+    def finish_import(self):
+        if self.dialog.queue:
+            self.dialog.next_file()
+            return False
+        self.dialog.accept()
+        return True
