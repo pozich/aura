@@ -35,6 +35,7 @@ def test_recovery_code_is_expiring_single_use_and_limited():
         uid = users.register(email, "Reader", "original password")
         assert users.issue_password_reset("unknown@example.org", now=1000) is None
         _, first = users.issue_password_reset(email, now=1000)
+        assert len(first) == 8 and first.isascii() and first.isdigit()
         assert users.issue_password_reset(email, now=1001) is None
         _, second = users.issue_password_reset(email, now=1060)
         assert not users.reset_password(email, first, "new password", now=1061)

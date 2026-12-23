@@ -1,6 +1,6 @@
 from hashlib import sha256
 from hmac import compare_digest
-from secrets import token_urlsafe
+from secrets import randbelow
 from time import time
 
 from argon2 import PasswordHasher
@@ -90,7 +90,7 @@ class UserRepository:
 
     def issue_password_reset(self, email, *, now=None):
         now = int(time()) if now is None else now
-        code = token_urlsafe(18)
+        code = f"{randbelow(100_000_000):08d}"
         email = self._normalize_email(email)
         with self.db:
             statement = self.db.execute(
