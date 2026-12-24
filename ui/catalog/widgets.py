@@ -1,6 +1,6 @@
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import QLabel, QPushButton
+from PySide6.QtWidgets import QFrame, QLabel, QPushButton
 
 
 def cover_pixmap(data, width, height):
@@ -46,3 +46,10 @@ def button(text, action=None):
     if action is not None:
         widget.clicked.connect(action)
     return widget
+
+
+def divider():
+    frame = QFrame()
+    frame.setObjectName("rule")
+    frame.setFixedHeight(1)
+    return frame

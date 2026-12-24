@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from db.models import Book
 from db.validation import required_text
 
@@ -12,6 +14,18 @@ class BookRepository:
     def add(self, title, author, *, category_title=None, cover_data=None, file_path=None):
         title = required_text(title, "Название")
         author = required_text(author, "Автор")
+
+        def normalized(value):
+            return " ".join(value.casefold().split())
+
+        path = Path(file_path).resolve() if file_path else None
+        for old_title, old_author, old_path in self.db.execute(
+            "SELECT title, author, file_path FROM books WHERE user_id = ?", (self.user_id,)
+        ):
+            if path and old_path and path == Path(old_path).resolve():
+                raise ValueError("Этот файл уже есть в библиотеке.")
+            if normalized(title) == normalized(old_title) and normalized(author) == normalized(old_author):
+                raise ValueError("Книга с таким названием и автором уже есть в библиотеке.")
 
         with self.db:
             category_id = None
@@ -45,19 +59,20 @@ class BookRepository:
 
     def delete(self, id):
         with self.db:
-            cursor = self.db.execute(
-                "DELETE FROM books WHERE user_id = ? AND id = ?", (self.user_id, id)
-            )
+            cursor = self.db.execute("DELETE FROM books WHERE user_id = ? AND id = ?", (self.user_id, id))
         return cursor.rowcount == 1
 
     def list(self):
-        rows = self.db.execute("""
+        rows = self.db.execute(
+            """
                                SELECT b.id, b.title, b.author, c.title AS category_title, b.cover_data, b.file_path
                                FROM books AS b LEFT JOIN categories AS c
                                  ON c.id = b.category_id AND c.user_id = b.user_id
                                WHERE b.user_id = ?
                                ORDER BY b.id
-                               """, (self.user_id,)).fetchall()
+                               """,
+            (self.user_id,),
+        ).fetchall()
         return [Book(**row) for row in rows]
 
     def search(self, query):
@@ -83,7 +98,7 @@ class BookRepository:
                 self.db.execute("DELETE FROM book_analysis WHERE book_id = ?", (book_id,))
         return cursor.rowcount == 1
 
-    def reading_position(self, book_id):
+    def reading_position(self, book_id, default=0):
         row = self.db.execute(
             """
             SELECT progress.position FROM reading_progress AS progress
@@ -92,7 +107,7 @@ class BookRepository:
             """,
             (book_id, self.user_id),
         ).fetchone()
-        return row[0] if row is not None else 0
+        return row[0] if row is not None else default
 
     def save_reading_position(self, book_id, position):
         with self.db:
@@ -119,3 +134,23 @@ class BookRepository:
                 {"category_id": category_id, "book_id": book_id, "user_id": self.user_id},
             )
         return cursor.rowcount == 1
+
+    def locations(self):
+        rows = self.db.execute(
+            """
+            SELECT book_id, section, char_offset, page, pages, chapters
+            FROM reader_locations JOIN books ON books.id = book_id WHERE user_id = ?
+        """,
+            (self.user_id,),
+        )
+        return {row[0]: tuple(row[1:]) for row in rows}
+
+    def remember(self, book_id, section, offset, page, pages, chapters):
+        with self.db:
+            self.db.execute(
+                """
+                INSERT OR REPLACE INTO reader_locations
+                SELECT id, ?, ?, ?, ?, ? FROM books WHERE user_id = ? AND id = ?
+            """,
+                (section, offset, page, pages, chapters, self.user_id, book_id),
+            )

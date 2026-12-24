@@ -47,3 +47,6 @@ def init_db(db):
             db.execute("DROP TABLE legacy_categories")
         if book_columns and not old_books and "file_path" not in book_columns:
             db.execute("ALTER TABLE books ADD COLUMN file_path TEXT")
+
+        if "ended_at" not in {row[1] for row in db.execute("PRAGMA table_info(reading_sessions)")}:
+            db.execute("ALTER TABLE reading_sessions ADD COLUMN ended_at INTEGER")

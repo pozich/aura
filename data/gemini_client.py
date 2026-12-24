@@ -5,7 +5,6 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 DEFAULT_MODEL = "gemini-3.1-flash-lite"
 MODEL_NAME = re.compile(r"models/(gemini-[a-z0-9]+(?:[.-][a-z0-9]+)*)")
@@ -36,15 +35,24 @@ def _http_error(error):
         return ModelUnavailable("Лимит Gemini исчерпан.")
     if code == 404 or code in (500, 502, 503, 504):
         return ModelUnavailable(f"Модель Gemini недоступна (HTTP {code}).")
-    if code == 400 and any(field in message for field in (
-        "response schema", "response_schema", "response mime", "response_mime_type",
-        "responsejsonschema", "structured output", "json mode", "not supported for this model",
-    )):
+    if code == 400 and any(
+        field in message
+        for field in (
+            "response schema",
+            "response_schema",
+            "response mime",
+            "response_mime_type",
+            "responsejsonschema",
+            "structured output",
+            "json mode",
+            "not supported for this model",
+        )
+    ):
         return ModelUnavailable("Модель не поддерживает параметры запроса.")
     return GeminiError(f"Gemini вернул ошибку {code}.")
 
 
-def _request(url, api_key, deadline, payload=None):
+def _request(url, api_key, deadline, payload=None, timeout=12):
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise GeminiError("Gemini не ответил вовремя.")
@@ -54,7 +62,7 @@ def _request(url, api_key, deadline, payload=None):
         request.add_header("Content-Type", "application/json")
     request.add_unredirected_header("x-goog-api-key", api_key)
     try:
-        with urlopen(request, timeout=min(remaining, 12)) as response:
+        with urlopen(request, timeout=min(remaining, timeout)) as response:
             result = json.load(response)
     except HTTPError as error:
         raise _http_error(error) from None
@@ -79,7 +87,7 @@ def _model_priority(model):
     )
 
 
-def _list_models(api_key, deadline):
+def _list_models(api_key, deadline, images=False):
     models = set()
     page_token = ""
     seen_tokens = set()
@@ -93,7 +101,13 @@ def _list_models(api_key, deadline):
                 match = MODEL_NAME.fullmatch(item.get("name", ""))
                 if match and "generateContent" in item.get("supportedGenerationMethods", []):
                     model = match[1]
-                    if not SPECIALIZED_MODELS.intersection(model.split("-")):
+                    if images and ("image" in model.split("-") or "nano-banana" in model):
+                        models.add(model)
+                    elif (
+                        not images
+                        and "nano-banana" not in model
+                        and not SPECIALIZED_MODELS.intersection(model.split("-"))
+                    ):
                         models.add(model)
         except (AttributeError, TypeError):
             raise GeminiError("Gemini вернул нечитаемый список моделей.") from None
@@ -136,3 +150,36 @@ def check_key(api_key):
     payload = {"contents": [{"parts": [{"text": "Ответь одним словом: ок."}]}]}
     _, model = generate_text(api_key, payload)
     return model
+
+
+def generate_image(api_key, prompt):
+    import base64
+
+    deadline = monotonic() + 100
+    models = _list_models(api_key, deadline, images=True)
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
+    }
+    reason = "Для этого ключа нет доступных моделей иллюстрации."
+    for model in models:
+        try:
+            result = _request(f"{API_URL}/{model}:generateContent", api_key, deadline, payload, timeout=90)
+        except ModelUnavailable as error:
+            reason = (
+                "Исчерпан лимит на иллюстрации Gemini. Можно задать текстовый вопрос."
+                if "Лимит" in str(error)
+                else str(error)
+            )
+            continue
+        try:
+            for part in result["candidates"][0]["content"]["parts"]:
+                inline = part.get("inlineData", {})
+                if inline.get("mimeType") in ("image/png", "image/jpeg", "image/webp") and not part.get(
+                    "thought"
+                ):
+                    return "Иллюстрация к фрагменту", model, base64.b64decode(inline["data"], validate=True)
+        except (KeyError, IndexError, TypeError, AttributeError, ValueError):
+            pass
+        raise GeminiError("Gemini не прислал иллюстрацию. Попробуйте другой фрагмент.")
+    raise GeminiError(reason)

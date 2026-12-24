@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS reading_sessions (
   book_id INTEGER REFERENCES books (id) ON DELETE SET NULL,
   book_title TEXT NOT NULL,
   started_at INTEGER NOT NULL,
+  ended_at INTEGER,
   seconds INTEGER NOT NULL CHECK (seconds >= 0),
   sections INTEGER NOT NULL CHECK (sections > 0)
 );
@@ -91,3 +92,26 @@ CREATE TABLE IF NOT EXISTS ai_history (
 );
 
 CREATE INDEX IF NOT EXISTS ai_history_by_user ON ai_history(user_id, id);
+
+CREATE TABLE IF NOT EXISTS chat_context (
+  message_id INTEGER PRIMARY KEY REFERENCES ai_history(id) ON DELETE CASCADE,
+  book_id INTEGER REFERENCES books(id) ON DELETE SET NULL,
+  image BLOB
+);
+
+CREATE TABLE IF NOT EXISTS book_notes (
+  note_id INTEGER PRIMARY KEY REFERENCES notebooks(id) ON DELETE CASCADE,
+  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+  section INTEGER,
+  char_offset INTEGER,
+  quote TEXT
+);
+
+CREATE TABLE IF NOT EXISTS reader_locations (
+  book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+  section INTEGER NOT NULL,
+  char_offset INTEGER NOT NULL,
+  page INTEGER NOT NULL,
+  pages INTEGER NOT NULL,
+  chapters INTEGER NOT NULL
+);

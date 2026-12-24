@@ -1,12 +1,13 @@
 import sqlite3
 
-from PySide6.QtCore import QThreadPool, Qt, Signal, Slot
-from PySide6.QtWidgets import QFrame, QLineEdit
 from argon2.exceptions import Argon2Error
+from PySide6.QtCore import Qt, QThreadPool, Signal, Slot
+from PySide6.QtWidgets import QFrame, QLineEdit
 
 from data.mail import load_mail_config, parse_recipient
 from ui.catalog.widgets import button, label
 from ui.mail import MailTask
+from ui.password_hint import password_hint
 
 
 class RecoveryForm(QFrame):
@@ -24,7 +25,7 @@ class RecoveryForm(QFrame):
         self.email.resize(365, 47)
         self.request = self._button("Получить код", self._request_code, 420, 88, 177)
         self.code = self._input("Код из письма · 8 цифр", 147)
-        self.code.setMaxLength(80)
+        self.code.setMaxLength(8)
         self.code.setInputMethodHints(Qt.InputMethodHint.ImhDigitsOnly)
         self.password = self._input("Новый пароль", 206)
         self.repeat = self._input("Повторите пароль", 265)
@@ -36,6 +37,7 @@ class RecoveryForm(QFrame):
         self.status.setWordWrap(True)
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.status.setGeometry(43, 379, 554, 44)
+        self.password.textEdited.connect(lambda value: self.status.setText(password_hint(value)))
         self.switch = button("Вернуться ко входу")
         self.switch.setParent(self)
         self.switch.setProperty("class", "authLink")
@@ -75,8 +77,12 @@ class RecoveryForm(QFrame):
         self.code.setFocus()
         if issued is not None:
             recipient, code = issued
-            task = MailTask(config, recipient, "Восстановление пароля Aura",
-                            f"Одноразовый код восстановления: {code}\nКод действует 10 минут.")
+            task = MailTask(
+                config,
+                recipient,
+                "Восстановление пароля Aura",
+                f"Одноразовый код восстановления: {code}\nКод действует 10 минут.",
+            )
             task.signals.finished.connect(self._delivery_finished)
             QThreadPool.globalInstance().start(task)
 

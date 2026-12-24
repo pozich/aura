@@ -17,12 +17,13 @@ from lxml.etree import XMLSyntaxError
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
-
 EXCERPT_LIMIT = 6000
 BOOK_FILTER = "Книги (*.epub *.pdf *.fb2 *.fb2.zip)"
 XLINK = "{http://www.w3.org/1999/xlink}"
 FB2_SECTION_START = re.compile(r"^(?:часть|глава|книга|part|chapter|book)\s", re.IGNORECASE)
-FB2_FRONT_MATTER = re.compile(r"^(?:предисловие|вступление|пролог|foreword|preface|introduction)\b", re.IGNORECASE)
+FB2_FRONT_MATTER = re.compile(
+    r"^(?:предисловие|вступление|пролог|foreword|preface|introduction)\b", re.IGNORECASE
+)
 
 
 @dataclass
@@ -60,7 +61,8 @@ def read_fb2_root(path):
     try:
         with ZipFile(path) as archive:
             books = [
-                entry for entry in archive.infolist()
+                entry
+                for entry in archive.infolist()
                 if not entry.is_dir() and Path(entry.filename).suffix.lower() == ".fb2"
             ]
             if len(books) != 1:
@@ -116,11 +118,7 @@ def read_epub_metadata(path):
 def _epub_metadata(book):
     titles = book.get_metadata("DC", "title")
     title = next((value.strip() for value, _ in titles if value and value.strip()), None)
-    authors = [
-        value.strip()
-        for value, _ in book.get_metadata("DC", "creator")
-        if value and value.strip()
-    ]
+    authors = [value.strip() for value, _ in book.get_metadata("DC", "creator") if value and value.strip()]
     return title, ", ".join(authors) or None
 
 
@@ -329,7 +327,12 @@ def read_book_parts(path):
     if path.name.lower().endswith((".fb2", ".fb2.zip")):
         root = read_fb2_root(path)
         _fb2_metadata(root)
-        return [part for body in root.findall("{*}body") for part in _fb2_reader_parts(body)]
+        return [
+            part
+            for body in root.findall("{*}body")
+            if body.get("name", "").lower() not in {"notes", "comments"}
+            for part in _fb2_reader_parts(body)
+        ]
     raise ValueError("Выберите файл EPUB, PDF, FB2 или FB2.ZIP.")
 
 
@@ -355,3 +358,41 @@ if __name__ == "__main__":
     parser.add_argument("path", nargs="?", default="test-book.fb2")
     args = parser.parse_args()
     print(read_book_metadata(args.path))
+
+
+def read_annotation(path):
+    if path.suffix.lower() == ".epub":
+        descriptions = _open_epub(path).get_metadata("DC", "description")
+        if descriptions:
+            return BeautifulSoup(descriptions[0][0], "html.parser").get_text(" ", strip=True)
+    elif path.name.lower().endswith((".fb2", ".fb2.zip")):
+        node = read_fb2_root(path).find("{*}description/{*}title-info/{*}annotation")
+        if node is not None:
+            return " ".join("".join(node.itertext()).split())
+    return ""
+
+
+def reader_sections(path):
+    from data.reading_context import narrative_start
+
+    parts = read_book_parts(path)
+    first = narrative_start(parts)
+    if not parts:
+        return [], 0
+    while len(parts) > first + 1 and re.match(
+        r"^(?:примечания|сноски|endnotes|notes)\s*(?:\n|$)", parts[-1], re.I
+    ):
+        parts.pop()
+    intro = next(
+        (
+            part
+            for part in reversed(parts[:first])
+            if len(part) > 800
+            and (part.startswith("«") or part.casefold().startswith(("аннотация", "предисловие\n")))
+        ),
+        "",
+    )
+    intro = intro or read_annotation(path)
+    if intro and intro not in parts[first]:
+        parts[first] = "Аннотация\n\n" + intro + "\n\n" + parts[first]
+    return parts, first

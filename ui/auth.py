@@ -1,19 +1,28 @@
 import sqlite3
 
 from argon2.exceptions import Argon2Error, InvalidHashError
-from PySide6.QtCore import QEasingCurve, QParallelAnimationGroup, QPoint, QPropertyAnimation, Qt, Signal
+from PySide6.QtCore import (
+    QEasingCurve,
+    QParallelAnimationGroup,
+    QPoint,
+    QPropertyAnimation,
+    Qt,
+    Signal,
+)
 from PySide6.QtGui import QColor, QFontDatabase, QLinearGradient, QPainter
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from ui.catalog.widgets import button, label
+from ui.password_hint import password_hint
 from ui.password_recovery import RecoveryForm
-
 
 CARD_WIDTH = 642
 CARD_HEIGHT = 480
 AUTH_STYLE = """
 QWidget#authCardView {background: transparent}
 QFrame#authForm {background: #111111; border: 1px solid #32353c; border-radius: 20px}
+QFrame#authForm QLabel {color:#e5e5e5}
+QFrame#authForm QLabel[role="muted"] {color:#b8c4ce}
 QFrame#authPreview {background: #14161c; border: 1px solid #33404f; border-radius: 18px}
 QLineEdit.authInput {
     background: #202020; border: 1px solid transparent; border-radius: 8px;
@@ -48,8 +57,9 @@ class AuthForm(QFrame):
         super().__init__(parent)
         self.setObjectName("authForm")
         self.setFixedSize(CARD_WIDTH, CARD_HEIGHT)
-        self.heading = label("Регистрация" if registration else "С возвращением <3",
-                             size=25 if registration else 42, bold=True)
+        self.heading = label(
+            "Регистрация" if registration else "С возвращением", size=25 if registration else 42, bold=True
+        )
         self.heading.setStyleSheet(self.heading.styleSheet() + "; color: #e5e5e5")
         self.heading.setParent(self)
         self.heading.setGeometry(43, 25 if registration else 48, 554, 44 if registration else 58)
@@ -69,9 +79,11 @@ class AuthForm(QFrame):
         self.submit.setGeometry(43, submit_y, 554, 48)
         self.message = label("", size=14)
         self.message.setParent(self)
-        self.message.setGeometry(43, submit_y + 50, 554, 19 if registration else 32)
+        self.message.setGeometry(43, submit_y + 48, 554, 29 if registration else 34)
         self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.message.setWordWrap(True)
+        if registration:
+            self.password.textChanged.connect(lambda text: self.show_message(password_hint(text), success=True))
         self.switch = self.link(
             "Уже есть аккаунт? Войти" if registration else "Нет аккаунта? Зарегистрироваться",
             422 if registration else 355,
